@@ -1,0 +1,60 @@
+{{- if .Values.ui.enabled -}}
+{{- $name := printf "%s-ui" .Release.Name -}}
+{{- $labels := dict "root" . "component" "ui" -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "banterbox.labels" $labels | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "banterbox.labels" $labels | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "banterbox.labels" $labels | nindent 8 }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: ui
+          image: {{ include "banterbox.image" .Values.ui.image | quote }}
+          env:
+            - name: HOSTNAME
+              value: "0.0.0.0"
+          ports:
+            - name: http
+              containerPort: 3000
+          readinessProbe:
+            httpGet:
+              path: /signin
+              port: http
+          livenessProbe:
+            tcpSocket:
+              port: http
+          resources:
+            {{- toYaml .Values.ui.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "banterbox.labels" $labels | nindent 4 }}
+spec:
+  selector:
+    {{- include "banterbox.labels" $labels | nindent 4 }}
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http
+{{- if .Values.ui.ingress.enabled }}
+---
+{{ include "banterbox.ingress" (dict "root" . "component" "ui" "service" $name "ingress" .Values.ui.ingress) }}
+{{- end }}
+{{- end }}

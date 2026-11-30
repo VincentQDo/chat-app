@@ -3,6 +3,7 @@ import { PHASE_PRODUCTION_BUILD } from "next/constants.js";
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   distDir: process.env.PLAYWRIGHT_TEST ? ".next-test" : ".next",
+  ...(process.env.NEXT_OUTPUT === "standalone" && { output: "standalone" }),
   redirects: async () => {
     return [
       {

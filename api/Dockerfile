@@ -1,18 +1,12 @@
-FROM node:lts-alpine3.19
+FROM node:24.15.0-bookworm-slim
 
 WORKDIR /app
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=8080
 
-ENV NODE_ENV=production
-ENV HOST=0.0.0.0
-ENV PORT=8080
-
-COPY package.json ./
-COPY package-lock.json ./
-
+COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
+COPY src ./src
 
-COPY . .
-
-WORKDIR /app/src
-
-CMD [ "node", "app.js" ]
+USER node
+EXPOSE 8080
+CMD ["node", "src/app.js"]

@@ -1,0 +1,27 @@
+sharedSecret: banterbox-api-key
+api:
+  # The production image cannot start until a real auth provider is configured.
+  replicas: 0
+  image:
+    repository: local/banterbox-api
+    tag: ci
+  clientOrigins:
+    - https://chat.example.test
+  ingress:
+    enabled: true
+    host: api.example.test
+    tlsSecretName: api-test-tls
+database:
+  image:
+    repository: local/banterbox-database
+    tag: ci
+  persistence:
+    storageClass: standard
+ui:
+  image:
+    repository: local/banterbox-ui
+    tag: ci
+  ingress:
+    enabled: true
+    host: chat.example.test
+    tlsSecretName: ui-test-tls
