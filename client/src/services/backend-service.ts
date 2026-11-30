@@ -1,18 +1,9 @@
 export function getBackendBaseUrl() {
-    if (process.env.NEXT_PUBLIC_API_URL) {
-        return process.env.NEXT_PUBLIC_API_URL;
-    } else {
-        return "http://localhost:8080";
-    }
+  return (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080").replace(/\/$/, "");
 }
 
-export function fetchData(method: string, url: string, options?: RequestInit): Promise<Response> {
-    return fetch(`${getBackendBaseUrl()}${url}`, {
-        method: method,
-        headers: {
-            "Content-Type": "application/json",
-            "Authorization": `Bearer ${localStorage.getItem("authToken")}`,
-        },
-        ...options
-    })
+export function fetchData(path: string, token?: string, options?: RequestInit) {
+  const headers = new Headers(options?.headers);
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  return fetch(`${getBackendBaseUrl()}${path}`, { ...options, headers });
 }

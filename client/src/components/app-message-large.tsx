@@ -7,7 +7,8 @@ export default function AppMessageLarge(params: { message: Message }) {
   const { content, createdAt, userId } = params.message;
   const dateString = createdAt ? new Date(createdAt).toLocaleString() : "";
   const { user } = useAuth() // later for username and avatar
-  const isMine = userId === (user?.displayName || user?.email || "current-user"); // Using display name for now because the database is wack will fix later
+  const isMine = userId === user?.id;
+  const author = params.message.authorDisplayName || userId;
 
   return (
     <div className={`flex items-start gap-2 ${isMine ? "justify-end" : ""}`}>
@@ -20,6 +21,7 @@ export default function AppMessageLarge(params: { message: Message }) {
           : "bg-muted"
           }`}
       >
+        {!isMine && <p className="text-xs font-medium">{author}</p>}
         <p className="text break-words whitespace-pre-wrap">{content}</p>
         <span className="text-xs text-muted-foreground whitespace-nowrap">
           {dateString}

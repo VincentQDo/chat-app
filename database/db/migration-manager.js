@@ -62,7 +62,11 @@ export class MigrationManager {
   getAvailableMigrations() {
     const files = fs.readdirSync(this.migrationsDir)
       .filter(file => file.endsWith('.sql') && file !== 'migration-tracker.sql')
-      .sort();
+      .sort((a, b) => {
+        if (a === 'initial-schema.sql') return -1;
+        if (b === 'initial-schema.sql') return 1;
+        return a.localeCompare(b);
+      });
 
     return files.map(file => {
       const version = file.replace('.sql', '');
@@ -78,40 +82,34 @@ export class MigrationManager {
    * Apply a single migration
    */
   async applyMigration(migration) {
-    return new Promise((resolve, reject) => {
-      const sql = fs.readFileSync(migration.path, 'utf8');
+    const sql = fs.readFileSync(migration.path, 'utf8');
+    const exec = (statement) => new Promise((resolve, reject) => {
+      this.db.exec(statement, (error) => error ? reject(error) : resolve());
+    });
 
-      this.db.serialize(() => {
-        this.db.exec('BEGIN TRANSACTION');
-
-        this.db.exec(sql, (err) => {
-          if (err) {
-            console.error(`Failed to apply migration ${migration.version}:`, err);
-            this.db.exec('ROLLBACK');
-            reject(err);
-            return;
-          }
-
-          // Record the migration as applied
+    await exec('BEGIN IMMEDIATE');
+    try {
+      const applied = await this.getAppliedMigrations();
+      if (!applied.includes(migration.version)) {
+        await exec(sql);
+        await new Promise((resolve, reject) => {
           this.db.run(
             'INSERT INTO schema_migrations (version, description) VALUES (?, ?)',
             [migration.version, `Migration: ${migration.version}`],
-            (err) => {
-              if (err) {
-                console.error(`Failed to record migration ${migration.version}:`, err);
-                this.db.exec('ROLLBACK');
-                reject(err);
-                return;
-              }
-
-              this.db.exec('COMMIT');
-              console.log(`✓ Applied migration: ${migration.version}`);
-              resolve();
-            }
+            (error) => error ? reject(error) : resolve()
           );
         });
-      });
-    });
+      }
+      await exec('COMMIT');
+      if (!applied.includes(migration.version)) console.log(`✓ Applied migration: ${migration.version}`);
+    } catch (error) {
+      try {
+        await exec('ROLLBACK');
+      } catch (rollbackError) {
+        console.error('Migration rollback failed:', rollbackError.message);
+      }
+      throw error;
+    }
   }
 
   /**

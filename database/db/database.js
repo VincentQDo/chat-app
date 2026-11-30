@@ -27,20 +27,10 @@ const db = new sqlite.Database(DB_FILE, (err) => {
   }
 });
 
-// Initialize database with migrations
-async function initializeDatabase() {
+export async function initializeDatabase() {
   const migrationManager = new MigrationManager(db);
-
-  try {
-    await migrationManager.runMigrations();
-  } catch (error) {
-    console.error("❌ Database initialization failed:", error);
-    process.exit(1);
-  }
+  await migrationManager.runMigrations();
 }
-
-// Run initialization
-initializeDatabase();
 
 /**
  * @param {Message} content
@@ -55,6 +45,7 @@ initializeDatabase();
 export function addMessage(payload) {
   const incomingMessage = payload.message ?? payload.content ?? "";
   const userId = payload.userId || null;
+  const authorDisplayName = payload.authorDisplayName ?? null;
   // allow either chatId (old) or roomId (new client)
   const roomId = payload.roomId || null;
   const contentType = payload.contentType || "text";
@@ -72,14 +63,12 @@ export function addMessage(payload) {
   const messageId = payload.messageId || `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 
   const sql = `
-    INSERT INTO messages(messageId, roomId, userId, content, contentType, createdAt, editedAt, isDeleted)
-    VALUES(?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO messages(messageId, roomId, userId, authorDisplayName, content, contentType, createdAt, editedAt, isDeleted)
+    VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
   `;
 
-  console.info("Inserting message into database", { messageId, roomId, userId, incomingMessage, contentType, createdAt, editedAt, isDeleted });
-
   return new Promise((resolve) => {
-    db.run(sql, [messageId, roomId, userId, incomingMessage, contentType, createdAt, editedAt, isDeleted], function (err) {
+    db.run(sql, [messageId, roomId, userId, authorDisplayName, incomingMessage, contentType, createdAt, editedAt, isDeleted], function (err) {
       if (err) {
         console.error("DB insert error:", err.message);
         resolve(0);
@@ -326,48 +315,29 @@ export function editMessage(messageId, newContent) {
 /**
  * Insert or update the status of a message for a user.
  * @param {MessageStatus[]} statuses
- * @returns {Promise<number>} 1 if success, 0 if fail
+ * @param {string | null} roomId
+ * @returns {Promise<MessageStatus[]>} The saved receipts for existing messages.
  */
-export function markMessagesAsReadPrepared(statuses) {
+export function markMessagesAsReadPrepared(statuses, roomId = null) {
   const updatedAt = Date.now();
-  
-  if (statuses.length === 0) {
-    return Promise.resolve(1);
-  }
+  if (statuses.length === 0) return Promise.resolve([]);
 
-  return new Promise((resolve) => {
-    db.serialize(() => {
-      db.run("BEGIN TRANSACTION", (err) => {
-        if (err) {
-          console.error("Failed to begin transaction:", err);
-          resolve(0);
-          return;
-        }
-
-        const stmt = db.prepare(`
-          INSERT OR REPLACE INTO message_status (messageId, userId, status, updatedAt) 
-          VALUES (?, ?, ?, ?)
-        `);
-
-        let completed = 0;
-        let hasError = false;
-
-        statuses.forEach((status) => {
-          stmt.run([status.messageId, status.userId, status.status, updatedAt], (err) => {
-            completed++;
-            if (err) hasError = true;
-
-            if (completed === statuses.length) {
-              stmt.finalize();
-              if (hasError) {
-                db.run("ROLLBACK", () => resolve(0));
-              } else {
-                db.run("COMMIT", () => resolve(1));
-              }
-            }
-          });
-        });
-      });
+  const rows = statuses.map(() => "(?, ?, ?)").join(", ");
+  const values = statuses.flatMap(({ messageId, userId, status }) => [messageId, userId, status]);
+  const sql = `
+    WITH receipts (messageId, userId, status) AS (VALUES ${rows})
+    INSERT INTO message_status (messageId, userId, status, updatedAt)
+    SELECT receipts.messageId, receipts.userId, receipts.status, ?
+    FROM receipts JOIN messages ON messages.messageId = receipts.messageId
+    WHERE ? IS NULL OR messages.roomId = ?
+    ON CONFLICT(messageId, userId) DO UPDATE
+    SET status = excluded.status, updatedAt = excluded.updatedAt
+    RETURNING messageId, userId, status, updatedAt
+  `;
+  return new Promise((resolve, reject) => {
+    db.all(sql, [...values, updatedAt, roomId, roomId], (error, saved) => {
+      if (error) reject(error);
+      else resolve(saved);
     });
   });
 }

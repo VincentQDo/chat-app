@@ -1,0 +1,18 @@
+{
+  "name": "banterbox",
+  "private": true,
+  "engines": {
+    "node": ">=24.15.0 <25"
+  },
+  "scripts": {
+    "setup": "npm ci && npm --prefix client ci && npm --prefix api ci && npm --prefix database ci",
+    "dev": "node scripts/dev.mjs",
+    "dev:live": "node scripts/dev.mjs --live",
+    "check": "npm --prefix client run lint && npm --prefix client run typecheck",
+    "test": "npm --prefix api test",
+    "test:browser": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.61.0"
+  }
+}

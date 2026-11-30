@@ -1,72 +1,108 @@
-"use client"
+"use client";
 
-import { auth, validateToken } from "@/services/firebase";
-import { onAuthStateChanged, signOut, User } from "firebase/auth";
-import { useRouter } from "next/navigation";
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import type { AuthenticatedSession, AuthUser } from "@/models/auth";
+import { isMockMode } from "@/lib/client-mode";
+import { mockCurrentUser } from "@/lib/mock-data";
+import * as auth from "@/services/auth-service";
 
-type AuthContextType = {
-  user: User | null;
+type AuthState =
+  | { status: "loading" | "signed-out" | "error"; user: null; token?: undefined }
+  | { status: "signed-in"; user: AuthUser; token?: string; expiresAt?: number };
+
+type AuthContextType = AuthState & {
+  signIn: (email: string, password: string) => Promise<void>;
   logOut: () => Promise<void>;
-}
+  endSession: (token: string) => void;
+  retry: () => void;
+};
 
-export const AuthContext = createContext<AuthContextType | null>(null);
+const AuthContext = createContext<AuthContextType | null>(null);
+const storageKey = "chat.session";
+const signedOut: AuthState = { status: "signed-out", user: null };
+const mockSession: AuthState = { status: "signed-in", user: mockCurrentUser };
 
 export function useAuth() {
   const context = useContext(AuthContext);
-  if (!context) {
-    throw new Error("useAuth must be used within an AuthProvider");
-  }
+  if (!context) throw new Error("useAuth must be used within an AuthProvider");
   return context;
 }
 
 export default function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const router = useRouter();
-  useEffect(() => {
-    const authStateObs = onAuthStateChanged(auth, async (user) => {
-      if (user) {
-        // signed in
-        console.log("Auth state changed, user info: ", user)
-        const newToken = await auth.currentUser?.getIdToken(true) ?? ""
-        console.log("Fetching another token: ", newToken)
-        localStorage.setItem("authToken", newToken)
-        const authRes = await validateToken(localStorage.getItem("authToken"))
-        console.log("validate token result: ", authRes)
-        if (authRes.error === null) {
-          console.log("Token authenticated", authRes.user)
-          setUser(authRes.user)
-        } else {
-          // Token expired or something went wrong while authenticating
-          console.log("Something went wrong while validating token")
-          localStorage.removeItem("authToken")
-          router.push("/signin")
-        }
-      } else {
-        // signed out
-        console.log("signed out")
-        localStorage.removeItem("authToken")
-        localStorage.removeItem("userName")
-        router.push("/signin")
-      }
-      setIsLoading(false)
-    })
-    return () => {
-      console.log("after auth state change")
-      authStateObs()
-    }
-  }, [router]);
+  const [state, setState] = useState<AuthState>(isMockMode ? mockSession : { status: "loading", user: null });
+  const [attempt, setAttempt] = useState(0);
+  const currentToken = useRef<string>();
 
-  const logOut = async () => {
-    await signOut(auth)
-    localStorage.removeItem("authToken")
-    localStorage.removeItem("userName")
+  const startSession = useCallback((session: AuthenticatedSession) => {
+    currentToken.current = session.token;
+    sessionStorage.setItem(storageKey, session.token);
+    setState({ status: "signed-in", ...session });
+  }, []);
+
+  const endSession = useCallback((token: string) => {
+    if (currentToken.current !== token) return;
+    currentToken.current = undefined;
+    sessionStorage.removeItem(storageKey);
+    setState(signedOut);
+  }, []);
+
+  useEffect(() => {
+    if (isMockMode) return;
+    const token = sessionStorage.getItem(storageKey);
+    if (!token) {
+      setState(signedOut);
+      return;
+    }
+    const controller = new AbortController();
+    currentToken.current = token;
+    setState({ status: "loading", user: null });
+    auth.restoreSession(token, controller.signal).then((session) => {
+      if (controller.signal.aborted || currentToken.current !== token) return;
+      if (session) startSession({ token, ...session });
+      else endSession(token);
+    }).catch(() => {
+      if (!controller.signal.aborted && currentToken.current === token) {
+        setState({ status: "error", user: null });
+      }
+    });
+    return () => controller.abort();
+  }, [attempt, endSession, startSession]);
+
+  useEffect(() => {
+    if (state.status !== "signed-in") return;
+    const token = state.token;
+    const expiresAt = state.expiresAt;
+    if (!token || !expiresAt) return;
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const checkExpiry = () => {
+      const remaining = expiresAt - Date.now();
+      if (remaining <= 0) endSession(token);
+      else timer = setTimeout(checkExpiry, Math.min(remaining, 2 ** 31 - 1));
+    };
+    checkExpiry();
+    return () => clearTimeout(timer);
+  }, [state, endSession]);
+
+  async function signIn(email: string, password: string) {
+    if (isMockMode) setState(mockSession);
+    else startSession(await auth.signIn(email, password));
   }
 
+  async function logOut() {
+    if (isMockMode) {
+      setState(signedOut);
+      return;
+    }
+    const token = currentToken.current;
+    if (!token) return;
+    await auth.signOut(token);
+    endSession(token);
+  }
 
-  return <AuthContext.Provider value={{ user, logOut }}>
-    {isLoading ? <p>Authenticating...</p> : children}
-  </AuthContext.Provider>
+  return (
+    <AuthContext.Provider value={{ ...state, signIn, logOut, endSession, retry: () => setAttempt((value) => value + 1) }}>
+      {children}
+    </AuthContext.Provider>
+  );
 }
-

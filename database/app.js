@@ -1,42 +1,31 @@
 import express from "express";
+import { initializeDatabase } from "./db/database.js";
 import messageRouter from "./routes/messages.js";
 
 const app = express();
-const PORT = process.env.PORT || 8000;
-const API_KEY = process.env.API_KEY || "";
-if (process.env.NODE_ENV !== "production") {
-  console.log("API_KEY:", API_KEY); // --- IGNORE ---
-}
+const port = Number(process.env.PORT || 8000);
+const host = process.env.HOST || "127.0.0.1";
+const apiKey = process.env.API_KEY;
 
-app.use(express.json());
+if (!apiKey) throw new Error("API_KEY is required and must match the chat API.");
+await initializeDatabase();
 
 app.use((req, res, next) => {
-  const apiKey = req.header("x-api-key");
-  if (API_KEY && apiKey !== API_KEY) {
-    console.error("Unauthorized access attempt detected", {
-      providedKey: apiKey,
-      origin: req.headers.origin || "unknown",
-      referer: req.headers.referer || "unknown",
-      ip: req.headers["cf-connecting-ip"] || req.ip || "unknown",
-      originIp: req.headers["x-forwarded-for"] || "unknown",
-      userAgent: req.headers["user-agent"] || "unknown",
-      at: new Date().toISOString(),
-    });
+  if (req.get("x-api-key") !== apiKey) {
     return res.status(401).json({ error: "Unauthorized" });
   }
-  console.error("Authorized request", {
-    origin: req.headers.origin || "unknown",
-    referer: req.headers.referer || "unknown",
-    ip: req.headers["cf-connecting-ip"] || req.ip || "unknown",
-    originIp: req.headers["x-forwarded-for"] || "unknown",
-    userAgent: req.headers["user-agent"] || "unknown",
-    at: new Date().toISOString(),
-  });
   next();
 });
 
+app.use(express.json());
+app.get("/health", (_req, res) => res.sendStatus(200));
 app.use("/messages", messageRouter);
-
-app.listen(PORT, () => {
-  console.log(`Server running at http://localhost:${PORT}`);
+app.use((error, _req, res, _next) => {
+  if (error.status >= 400 && error.status < 500) {
+    return res.status(error.status).json({ error: "Invalid request" });
+  }
+  console.error("[database] Request failed", error.message);
+  res.status(500).json({ error: "Database request failed" });
 });
+
+app.listen(port, host, () => console.log(`Listening on http://${host}:${port}`));

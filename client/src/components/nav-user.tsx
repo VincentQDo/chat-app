@@ -20,6 +20,7 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@/components/ui/sidebar"
+import { useState } from "react";
 import { useAuth } from "@/lib/auth-provider";
 import { Switch } from "./ui/switch";
 import { Label } from "./ui/label";
@@ -28,6 +29,16 @@ import { useCompact } from "@/lib/compact-provider";
 export function NavUser() {
   const { isMobile } = useSidebar();
   const { user, logOut } = useAuth();
+  const [logoutError, setLogoutError] = useState("");
+
+  async function handleLogOut() {
+    setLogoutError("");
+    try {
+      await logOut();
+    } catch {
+      setLogoutError("Could not sign out. Try again.");
+    }
+  }
   const { isCompact, setIsCompact } = useCompact();
 
   return (
@@ -65,12 +76,13 @@ export function NavUser() {
               </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            <DropdownMenuItem className="gap-2" onClick={logOut}>
+            <DropdownMenuItem className="gap-2" onClick={handleLogOut}>
               <LogOut size={16} className="text-muted-foreground" />
               Log out
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        {logoutError && <p role="alert" className="px-2 text-sm">{logoutError}</p>}
       </SidebarMenuItem>
     </SidebarMenu>
   )

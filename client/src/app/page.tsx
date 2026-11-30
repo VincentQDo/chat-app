@@ -5,7 +5,7 @@ export default function Home() {
     <main>
       <ul>
         <li>
-          <Link href="/globalchat">Go to Chat</Link>
+          <Link href="/chat/global">Go to Chat</Link>
         </li>
       </ul>
     </main>

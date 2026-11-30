@@ -18,11 +18,11 @@ export default function AppMessage(params: { message: Message }) {
   };
 
   // Determine the user ID and display name for color generation
-  const currentUserId = user?.displayName || user?.email || "current-user";
+  const currentUserId = user?.id;
   const isMine = message.userId === currentUserId;
   const content = message.content || "";
-  const messageUserId = isMine ? currentUserId : (message.userId || "unknown");
-  const displayName = isMine ? user?.displayName || "You" : (message.userId || "Unknown User");
+  const messageUserId = message.userId || "unknown";
+  const displayName = (isMine ? user?.displayName : message.authorDisplayName) || message.userId || "Unknown User";
 
   const avatarColors = [
     "bg-red-500", "bg-orange-500", "bg-amber-500", "bg-yellow-500",

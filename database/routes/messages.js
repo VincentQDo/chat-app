@@ -11,13 +11,12 @@ router.get("/", async (req, res) => {
 });
 
 router.post("/", async (req, res) => {
-  console.log("[INFO] Adding messaage from body", req.body);
   const data = await addMessage(req.body);
+  if (!data) return res.status(500).json({ error: "Failed to save message" });
   res.json(data);
 });
 
 router.patch("/:messageId/content", async (req, res) => {
-  console.log("[INFO] Editing message from body", req.params, req.body);
   const { messageId  } = req.params;
   const { newContent  } = req.body;
   if (!messageId) {
@@ -34,24 +33,18 @@ router.patch("/:messageId/content", async (req, res) => {
 });
 
 router.patch("/status", async (req, res) => {
-  console.log("[INFO] Editing message from body", req.body);
-  const { statuses } = req.body;
-  if (!Array.isArray(statuses) || statuses.length === 0) {
-    res.status(400).json({ error: "Invalid request" });
-    return;
-  }
-  statuses.forEach(status => {
-    if (!status.messageId || !status.userId || !status.status) {
-      res.status(400).json({ error: "Invalid request" });
-      return;
-    }
-  });
-  const result = await markMessagesAsReadPrepared(statuses);
-  res.json(result);
+  const { statuses, roomId = null } = req.body ?? {};
+  if (
+    !Array.isArray(statuses) || !statuses.length || statuses.length > 200 ||
+    !statuses.every((item) => typeof item?.messageId === "string" &&
+      typeof item.userId === "string" && ["sent", "delivered", "read"].includes(item.status)) ||
+    (roomId !== null && typeof roomId !== "string")
+  ) return res.status(400).json({ error: "Invalid request" });
+
+  res.json(await markMessagesAsReadPrepared(statuses, roomId));
 });
 
 router.delete("/", async (req, res) => {
-  console.log("[INFO] Deleting message from body", req.body);
   const data = await deleteMessage(req.body.messageId);
   res.json(data);
 });

@@ -1,5 +1,5 @@
 CREATE TABLE users (
-    userId TEXT PRIMARY KEY, -- Firebase UID
+    userId TEXT PRIMARY KEY,
     email TEXT UNIQUE NOT NULL,
     displayName TEXT NOT NULL,
     photoURL TEXT,

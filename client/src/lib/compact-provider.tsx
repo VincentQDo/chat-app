@@ -13,31 +13,22 @@ export function CompactProvider({
 }: {
   children: ReactNode;
 }) {
-  const [isCompact, setIsCompact] = useState<boolean>(() => {
-    const stored = localStorage.getItem("isCompact");
-    if (stored) {
-      try {
-        console.log("Retrieved isCompact from localStorage:", stored);
-        return JSON.parse(stored);
-      } catch (e) {
-        return true; // error fallback
-      }
-    }
-    return true; // default value
-  });
+  const [preference, setIsCompact] = useState<boolean | null>(null);
 
-  // Save to storage whenever isCompact changes
   useEffect(() => {
-    localStorage.setItem("isCompact", JSON.stringify(isCompact));
-  }, [isCompact]);
+    setIsCompact(localStorage.getItem("isCompact") !== "false");
+  }, []);
 
-  // Toggle function for convenience
+  useEffect(() => {
+    if (preference !== null) localStorage.setItem("isCompact", JSON.stringify(preference));
+  }, [preference]);
+
   const toggleCompact = useCallback(() => {
-    setIsCompact((prev) => !prev);
+    setIsCompact((prev) => !(prev ?? true));
   }, []);
 
   const value = {
-    isCompact,
+    isCompact: preference ?? true,
     setIsCompact,
     toggleCompact
   };

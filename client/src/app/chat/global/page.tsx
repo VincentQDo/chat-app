@@ -1,11 +1,10 @@
 "use client";
 
-import { Message, WebsocketServerResponse } from "@/models/models";
-import { useEffect, useRef, useState, FormEvent, useLayoutEffect } from "react";
+import { Message, MessageStatus, WebsocketServerResponse } from "@/models/models";
+import { useCallback, useEffect, useRef, useState, FormEvent, useLayoutEffect } from "react";
 import { io, Socket } from "socket.io-client";
 import { fetchData, getBackendBaseUrl } from "@/services/backend-service";
-import AppSidebar from "@/components/app-sidebar";
-import { SidebarInset, SidebarTrigger } from "@/components/ui/sidebar";
+import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Textarea } from "@/components/ui/textarea";
 import { Separator } from "@/components/ui/separator";
 import AppMessage from "@/components/app-message";
@@ -15,75 +14,76 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import AppMessageLarge from "@/components/app-message-large";
 import { cn } from "@/lib/utils";
 import { useCompact } from "@/lib/compact-provider";
+import { isMockMode } from "@/lib/client-mode";
+import { mockMessages, mockTypingUsers } from "@/lib/mock-data";
+import { useAuth } from "@/lib/auth-provider";
 
 interface TypingUser {
   userId: string;
+  displayName: string;
   roomId: string;
 }
 
+const roomId = "global";
+
+type Receipt = MessageStatus & { messageId: string };
+
+function mergeMessages(history: Message[], current: Message[]) {
+  const messages = new Map(history.map((message) => [message.messageId, message]));
+  current.forEach((message) => messages.set(message.messageId, message));
+  return Array.from(messages.values()).sort((a, b) => a.createdAt - b.createdAt);
+}
+
+function applyReceipts(messages: Message[], receipts: Receipt[]) {
+  return messages.map((message) => {
+    const updates = receipts.filter((receipt) => receipt.messageId === message.messageId);
+    if (!updates.length) return message;
+    const statuses = new Map(message.statuses?.map((status) => [status.userId, status]));
+    updates.forEach((status) => statuses.set(status.userId, status));
+    return { ...message, statuses: Array.from(statuses.values()) };
+  });
+}
+
 export default function GlobalChat() {
-  const apiUrl = getBackendBaseUrl();
+  const { user, token, endSession } = useAuth();
+  const userId = user?.id;
+  const [connectionError, setConnectionError] = useState("");
+  const [sendError, setSendError] = useState("");
   const [userInput, setUserInput] = useState("");
-  const [userName, setUserName] = useState("");
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [messages, setMessages] = useState<Message[]>(isMockMode ? mockMessages : []);
   const [numOfUnreadMessages, setNumOfUnreadMessages] = useState(0);
-  const [typingUsers, setTypingUsers] = useState<TypingUser[]>([]);
+  const [typingUsers, setTypingUsers] = useState<TypingUser[]>(isMockMode ? mockTypingUsers : []);
   const isInputFocus = useRef(false);
-  const [rooms, setRooms] = useState([{ id: "global", name: "Global Chat", type: "room" }]);
-  const [selectedRoom, setSelectedRoom] = useState("global");
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const socket = useRef<Socket | null>(null);
+  const joined = useRef(false);
   const isMobile = useIsMobile();
   const shouldScroll = useRef(true);
   const typingTimeoutRef = useRef<number | null>(null);
   const isTyping = useRef(false);
   const { isCompact } = useCompact();
 
-  const addRoom = (name: string) => {
-    const id = `room:${name.trim().toLowerCase().replace(/\s+/g, "-")}`;
-    if (rooms.find(r => r.id === id)) return false;
-    setRooms(prev => [...prev, { id, name: name.trim(), type: "room" }]);
-    setSelectedRoom(id);
-    return true;
-  }
-
-  const addDm = (username: string) => {
-    const id = `dm:${username.trim().toLowerCase()}`;
-    if (rooms.find(r => r.id === id)) return false;
-    setRooms(prev => [...prev, { id, name: username.trim(), type: "dm" }]);
-    setSelectedRoom(id);
-    return true;
-  }
-
-  const sendNotification = (data: WebsocketServerResponse) => {
-    setNumOfUnreadMessages((prev) => prev + 1)
-    console.log(isInputFocus.current)
-    if (isInputFocus.current) return
-    if (!("Notification" in window)) return
-    if (Notification.permission !== "granted") {
-      Notification.requestPermission().then((result) => {
-        console.log(result)
-        new Notification("New Message", { body: data.message?.content })
-      })
-    } else {
-      new Notification("New Message", { body: data.message?.content })
-    }
-  }
-
   const startTyping = () => {
-    if (!isTyping.current && socket.current) {
+    if (isMockMode) return;
+
+    if (!isTyping.current && joined.current && socket.current?.connected) {
       isTyping.current = true;
-      socket.current.emit("typing:start", { roomId: selectedRoom, userId: userName });
+      socket.current.emit("typing:start", { roomId });
     }
   };
 
-  const stopTyping = () => {
+  const stopTyping = useCallback(() => {
+    if (isMockMode) {
+      isTyping.current = false;
+      return;
+    }
+
     if (isTyping.current && socket.current) {
       isTyping.current = false;
-      socket.current.emit("typing:stop", { roomId: selectedRoom, userId: userName });
+      socket.current.emit("typing:stop", { roomId });
     }
-  };
+  }, []);
 
   const handleTypingTimeout = () => {
     if (typingTimeoutRef.current) {
@@ -99,8 +99,8 @@ export default function GlobalChat() {
 
   const getCurrentRoomTypingUsers = () => {
     return typingUsers
-      .filter(user => user.roomId === selectedRoom && user.userId !== userName)
-      .map(user => user.userId);
+      .filter(user => user.roomId === roomId && user.userId !== userId)
+      .map(user => user.displayName);
   };
 
   const renderTypingIndicator = () => {
@@ -138,31 +138,34 @@ export default function GlobalChat() {
     }
   }, [messages, typingUsers]);
 
-  const markUnreadAsRead = () => {
-    const unreadMessages = messages.filter(msg => msg.userId !== userName && !msg.statuses?.some(status => status.userId === userName && status.status === "read"));
-    const requestBody = unreadMessages.map(msg => {
-      return { messageId: msg.messageId, userId: userName, status: "read" }
-    });
+  function markUnreadAsRead() {
+    if (!userId) return;
+    const unread = messages.filter((message) => message.userId !== userId &&
+      !message.statuses?.some((status) => status.userId === userId && status.status === "read"));
+    if (!unread.length) return;
 
-    if (requestBody.length === 0) {
-      return;
+    if (isMockMode) {
+      const receipts = unread.map((message): Receipt => ({
+        messageId: message.messageId, userId, status: "read", updatedAt: Date.now(),
+      }));
+      setMessages((current) => applyReceipts(current, receipts));
+    } else if (joined.current && socket.current?.connected) {
+      for (let offset = 0; offset < unread.length; offset += 100) {
+        const statuses = unread.slice(offset, offset + 100).map(({ messageId }) => ({ messageId }));
+        socket.current.emit("read", { statuses });
+      }
     }
-    // After sending read receipt, wait for server to confirm and update statuses via "read" event
-    // Server will broadcast the updated statuses to all clients in the room, including this one
-    socket.current?.emit("read", { statuses: requestBody });
   }
 
   const onInputFocus = () => {
     document.title = "Nothing New";
     isInputFocus.current = true
-    console.log("input is focused")
     setNumOfUnreadMessages(0)
     markUnreadAsRead();
   }
 
   const onInputBlur = () => {
     isInputFocus.current = false
-    console.log("input is not focused")
     stopTyping(); // Stop typing when input loses focus
   }
 
@@ -175,143 +178,132 @@ export default function GlobalChat() {
   }, [numOfUnreadMessages])
 
   useEffect(() => {
-    const storedUserName = localStorage.getItem("userName");
-    setUserName(storedUserName ?? "")
-    console.log("API URL: ", apiUrl)
-    console.log("User platform: ", navigator.userAgent)
-    if (!apiUrl) {
-      return;
-    }
-    socket.current = io(apiUrl, { auth: { token: localStorage.getItem("authToken") } });
-    socket.current.on("connect", () => {
-      console.log("Connected to Socket.IO server");
-      // TODO - handle reconnection attempts and failures
-      // Need to join and leave room in a separate useEffect
-      socket.current?.emit("join:room", { roomId: selectedRoom, userId: storedUserName });
-    })
+    if (!token || !userId) return;
 
-    socket.current.on("message", (data: WebsocketServerResponse) => {
-      console.log("New message event received:", data);
-      if (data.message) {
-        setMessages((prevMessages) => [...prevMessages, { ...data.message! }])
-        sendNotification(data)
+    const connection = io(getBackendBaseUrl(), { auth: { token }, autoConnect: false });
+    socket.current = connection;
+    let historyRequest: AbortController | undefined;
+    let active = true;
+
+    const loadHistory = async () => {
+      historyRequest?.abort();
+      const request = new AbortController();
+      historyRequest = request;
+      try {
+        const response = await fetchData("/globalmessages", token, { signal: request.signal });
+        if (request.signal.aborted) return;
+        if (response.status === 401) return endSession(token);
+        if (!response.ok) throw new Error("History unavailable");
+        const history: Message[] = await response.json();
+        if (!request.signal.aborted) setMessages((current) => mergeMessages(history, current));
+      } catch {
+        if (!request.signal.aborted) setConnectionError("Could not load message history.");
       }
-    })
+    };
 
-    socket.current.on("delivered", (data: { success: { statuses: any[] } }) => {
-      const updatedStatuses = data.success.statuses;
-      console.log("Delivered message event received:", updatedStatuses);
-      if (updatedStatuses.length === 0) return;
-      setMessages((prevMessages) =>
-        prevMessages.map(msg => {
-          const updatedMessageStatuses = updatedStatuses.filter((status: any) => status.messageId === msg.messageId)
-          if (updatedMessageStatuses.length === 0) return msg;
-          msg.statuses = updatedMessageStatuses;
-          return msg;
-        })
-      );
-    });
-
-    socket.current.on("read", (data: { success: { statuses: any[] } }) => {
-      const updatedStatuses = data.success.statuses;
-      console.log("Read message event received:", updatedStatuses);
-      if (updatedStatuses.length === 0) return;
-      setMessages((prevMessages) =>
-        prevMessages.map(msg => {
-          const updatedMessageStatuses = updatedStatuses.filter((status: any) => status.messageId === msg.messageId)
-          if (updatedMessageStatuses.length === 0) return msg;
-          msg.statuses = updatedMessageStatuses;
-          return msg;
-        })
-      );
-    })
-
-    // Typing indicator event listeners
-    socket.current.on("typing:start", (data: { userId: string; roomId: string }) => {
-      setTypingUsers(prev => {
-        const exists = prev.find(user => user.userId === data.userId && user.roomId === data.roomId);
-        if (exists) return prev;
-        return [...prev, data];
+    connection.on("connect", () => {
+      connection.timeout(5000).emit("join:room", { roomId }, (error: Error | null, result?: { error: string | null }) => {
+        if (!active || !connection.connected) return;
+        if (error || !result || result.error) {
+          setConnectionError(result?.error || "Could not join the chat.");
+          return;
+        }
+        joined.current = true;
+        setConnectionError("");
+        void loadHistory();
       });
     });
 
-    socket.current.on("typing:stop", (data: { userId: string; roomId: string }) => {
-      setTypingUsers(prev =>
-        prev.filter(user => !(user.userId === data.userId && user.roomId === data.roomId))
-      );
+    connection.on("message", ({ message }: WebsocketServerResponse) => {
+      if (!message) return;
+      setMessages((current) => mergeMessages([message], current));
+      if (isInputFocus.current) {
+        connection.emit("read", { statuses: [{ messageId: message.messageId }] });
+        return;
+      }
+      setNumOfUnreadMessages((count) => count + 1);
+      if ("Notification" in window && Notification.permission === "granted") {
+        new Notification("New Message", { body: message.content });
+      }
     });
 
-    socket.current.on("error", (err: WebsocketServerResponse) => {
-      console.error("Error from server: ", err)
-    })
+    const onReceipt = ({ success }: { success: { statuses: Receipt[] } }) => {
+      setMessages((current) => applyReceipts(current, success.statuses));
+    };
+    connection.on("delivered", onReceipt);
+    connection.on("read", onReceipt);
 
-    socket.current.on("disconnect", (reason) => {
-      console.error("Disconnected from server for the following reason: ", reason)
-      setMessages((prevMessages) => [
-        {
-          messageId: `system-${Date.now()}`,
-          userId: "System",
-          content: "Disconnected for the following reason: " + reason,
-          contentType: "text",
-          createdAt: Date.now(),
-          roomId: selectedRoom,
-          status: "sent",
-        }, ...prevMessages
-      ])
-      // Clear typing indicators on disconnect
+    connection.on("typing:start", (data: TypingUser) => {
+      setTypingUsers((current) => current.some((user) => user.userId === data.userId)
+        ? current : [...current, data]);
+    });
+    connection.on("typing:stop", (data: TypingUser) => {
+      setTypingUsers((current) => current.filter((user) => user.userId !== data.userId));
+    });
+    connection.on("session:ended", () => endSession(token));
+    connection.on("connect_error", (error: Error & { data?: { code?: string } }) => {
+      if (error.data?.code === "UNAUTHENTICATED") endSession(token);
+      else setConnectionError("Could not connect to chat.");
+    });
+    connection.on("disconnect", () => {
+      if (!active) return;
+      joined.current = false;
+      historyRequest?.abort();
+      isTyping.current = false;
       setTypingUsers([]);
-    })
-
-    // get messages
-    const data = async () => {
-      const headers = await fetchData("GET", "/globalmessages")
-      let messages: Message[] = []
-      if (headers.status === 200) {
-        messages = await headers.json()
-        messages.sort((a, b) => Number(a.createdAt) - Number(b.createdAt))
-      }
-      setMessages(messages)
-    }
-    data()
+      setConnectionError("Disconnected from chat.");
+    });
+    connection.connect();
 
     return () => {
-      if (typingTimeoutRef.current) {
-        clearTimeout(typingTimeoutRef.current);
-      }
-      socket.current?.disconnect()
-    }
-  }, [apiUrl])
+      active = false;
+      joined.current = false;
+      historyRequest?.abort();
+      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+      connection.disconnect();
+      socket.current = null;
+    };
+  }, [token, userId, endSession]);
 
-  // Clean up typing indicators when switching rooms
-  useEffect(() => {
-    stopTyping();
-  }, [selectedRoom]);
-
-  const handleSendMessage = (event?: FormEvent<HTMLFormElement>) => {
+  function handleSendMessage(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
-    if (!userInput.trim()) return;
-
-    // Stop typing indicator when sending message
-    stopTyping();
-    if (typingTimeoutRef.current) {
-      clearTimeout(typingTimeoutRef.current);
+    if (!user || !userInput.trim()) return;
+    const connection = socket.current;
+    if (!isMockMode && (!connection?.connected || !joined.current)) {
+      setSendError("Connect to chat before sending.");
+      return;
     }
 
-    const tempId = `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-    const messageObject: Message = {
-      messageId: tempId,
-      userId: userName,
-      content: userInput,
+    stopTyping();
+    if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+
+    const content = userInput;
+    const optimisticMessage: Message = {
+      messageId: `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+      userId: user.id,
+      authorDisplayName: user.displayName,
+      content,
       contentType: "text",
       createdAt: Date.now(),
-      roomId: selectedRoom,
+      roomId,
       status: "sent",
-    } as any;
-    setMessages((prev) => [...prev, messageObject]);
+    };
+    setMessages((current) => [...current, optimisticMessage]);
     setUserInput("");
+    setSendError("");
     shouldScroll.current = true;
-    // optimistic emit; backend will be wired later
-    socket.current?.emit("message", messageObject);
+
+    connection?.timeout(10000).emit("message", { roomId, content }, (error: Error | null, result?: WebsocketServerResponse) => {
+      const saved = result?.message;
+      setMessages((current) => {
+        const remaining = current.filter((message) => message.messageId !== optimisticMessage.messageId);
+        return saved ? mergeMessages([saved], remaining) : remaining;
+      });
+      if (error || !saved) {
+        setUserInput((current) => current || content);
+        setSendError(result?.error || "Could not confirm the message was saved.");
+      }
+    });
   }
 
   const handleMessageScrolling = () => {
@@ -377,15 +369,15 @@ export default function GlobalChat() {
         {/* Messages container - this will be scrollable and take up remaining space */}
         <div className={cn("flex-1 overflow-y-auto p-4 min-h-0", { "space-y-4": !isCompact })} ref={messagesContainerRef} onScroll={handleMessageScrolling}>
           {isCompact ?
-            messages.map((msg, index) => (
+            messages.map((msg) => (
               <AppMessage
-                key={index}
+                key={msg.messageId}
                 message={msg}
               />
             )) :
-            messages.map((msg, index) => (
+            messages.map((msg) => (
               <AppMessageLarge
-                key={index}
+                key={msg.messageId}
                 message={msg}
               />
             ))}
@@ -396,9 +388,11 @@ export default function GlobalChat() {
 
       {/* Input footer - this will stick to the bottom */}
       <footer className='p-4 w-full flex-shrink-0 bg-background'>
+        {(sendError || connectionError) && <p role="status" className="mb-2 text-sm text-muted-foreground">{sendError || connectionError}</p>}
         <form onSubmit={handleSendMessage} className='flex gap-2'>
           <Textarea
             ref={textareaRef}
+            maxLength={2000}
             value={userInput}
             onChange={handleInputChange}
             onKeyDown={handleKeyDownEvent}

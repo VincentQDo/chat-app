@@ -1,6 +1,7 @@
 export interface Message {
   messageId: string; // server assigned id
   userId: string;      // Identifier for the user who sent the message
+  authorDisplayName?: string | null;
   content: string;     // The content of the message
   contentType?: string;
   createdAt: number;   // timestamps are made on server (ms)
