@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { Server } from "socket.io";
 import { createAuthProvider } from "./auth/provider.js";
 import { asyncHandler, authRouter, requireSession } from "./auth/http.js";
+import { canJoinRoom, conversationsRouter } from "./conversations.js";
 import { socketSessions } from "./auth/socket.js";
 
 const host = process.env.HOST || "127.0.0.1";
@@ -47,6 +48,10 @@ app.get("/health", async (_req, res) => {
   }
 });
 app.use("/auth", authRouter(provider, endSessions));
+const guestChannel = (userId) => `guest:${userId}`;
+app.use("/conversations", requireSession(provider), conversationsRouter(databaseRequest, (senderId, recipientId) => {
+  io.to([guestChannel(senderId), guestChannel(recipientId)]).emit("conversations:changed");
+}));
 
 app.get("/globalmessages", requireSession(provider), asyncHandler(async (_req, res) => {
   const response = await databaseRequest("/messages?roomId=global");
@@ -74,6 +79,7 @@ const typingSockets = new Map();
 
 io.on("connection", (socket) => {
   const { user } = socket.data.session;
+  socket.join(guestChannel(user.id));
   const typingRooms = new Set();
   const typingKey = (roomId) => JSON.stringify([roomId, user.id]);
   const typing = (roomId) => ({ userId: user.id, displayName: user.displayName, roomId });
@@ -99,6 +105,9 @@ io.on("connection", (socket) => {
     const reply = typeof ack === "function" ? ack : () => {};
     if (!roomId) return reply({ error: "Invalid chat room" });
     try {
+      if (!await canJoinRoom(databaseRequest, roomId, user.id)) {
+        return reply({ error: "Chat room unavailable" });
+      }
       await socket.join(chatChannel(roomId));
       reply({ error: null });
     } catch {
@@ -142,7 +151,7 @@ io.on("connection", (socket) => {
       });
       if (!response.ok) throw new Error("Failed to save receipts");
       const saved = await response.json();
-      io.to(chatChannel(roomId)).emit("read", { success: { statuses: saved } });
+      io.to(chatChannel(roomId)).emit("read", { roomId, success: { statuses: saved } });
     } catch (error) {
       console.error("[api] Read receipt failed", error.message);
     }
@@ -176,10 +185,11 @@ io.on("connection", (socket) => {
       });
       if (!response.ok) throw new Error("Failed to save message");
       const message = await response.json();
-      const result = { error: null, message };
+      const result = { roomId, error: null, message };
       socket.to(chatChannel(roomId)).emit("message", result);
       reply(result);
       socket.emit("delivered", {
+        roomId,
         success: { statuses: message.statuses.map((status) => ({ ...status, messageId: message.messageId })) },
       });
     } catch (error) {
