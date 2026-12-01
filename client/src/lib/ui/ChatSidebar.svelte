@@ -21,6 +21,7 @@
 	};
 	let { user, mock, conversations, listFailed, theme, themePending, showThemes, onNavigate, onNewChat, onShare, onLogout, onReload, onTheme }: Props = $props();
 	const prefs = getChatPreferences();
+	const themeId = $props.id();
 	let profile: HTMLDivElement;
 	let profileButton: HTMLButtonElement;
 	let profileOpen = $state(false);
@@ -91,11 +92,12 @@
 				<input type="checkbox" class="toggle toggle-sm" checked={prefs.compact} onchange={e => prefs.setCompact(e.currentTarget.checked)} />
 			</label>
 			{#if showThemes}
-				<label class="flex items-center justify-between gap-2">Theme
-					<select class="select select-sm w-auto" value={theme} disabled={themePending} onchange={e => onTheme(e.currentTarget.value)}>
+				<div class="flex items-center justify-between gap-2">
+					<label for={themeId}>Theme</label>
+					<select id={themeId} class="select select-sm w-auto" value={theme} disabled={themePending} onchange={e => onTheme(e.currentTarget.value)}>
 						<option value="night">Night</option><option value="light">Light</option>
 					</select>
-				</label>
+				</div>
 			{/if}
 			<div role="menu" aria-label="Guest actions" class="grid gap-1">
 				{#if !mock}<button type="button" role="menuitem" class="btn btn-ghost justify-start" onclick={() => choose(onShare)}>Share guest ID</button>{/if}
