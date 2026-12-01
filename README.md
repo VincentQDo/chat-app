@@ -38,7 +38,11 @@ The app uses a provider-independent user shape and a single session contract. Th
 
 The local provider’s sessions expire after eight hours and clear when the API restarts. Signup and password reset display an unavailable state until a provider supports them. To add a provider, implement the interface in [provider.js](api/src/auth/provider.js) and register it in `createAuthProvider`. Map provider identities to stable app user IDs in that adapter.
 
-The stub is loopback-only and refused in production. Production client builds require `NEXT_PUBLIC_CLIENT_MODE=live` and `NEXT_PUBLIC_API_URL`. A production API deployment requires a real provider, the database service URL (`DB_URL`), matching `API_KEY` values on both services, and the browser’s origin in `CLIENT_ORIGIN`. The repository has deployment configuration for Vercel and Fly.io.
+The stub is loopback-only and refused in production. Externally hosted production client builds require `NEXT_PUBLIC_CLIENT_MODE=live` and `NEXT_PUBLIC_API_URL`. A production API deployment requires a real provider, the database service URL (`DB_URL`), matching `API_KEY` values on both services, and the browser’s origin in `CLIENT_ORIGIN`.
+
+## Deployment
+
+The [deployment runbook](deploy/README.md) covers running all three services on one Kubernetes machine or leaving the UI on Vercel with the API and SQLite installed together. GitHub Actions checks and publishes the images. Helm installs them from the machine's Kubernetes context.
 
 ## Checks
 

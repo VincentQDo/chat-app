@@ -4,6 +4,11 @@ on:
   pull_request:
   push:
     branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   check:
@@ -24,3 +29,92 @@ jobs:
       - run: npm test
       - run: npx playwright install --with-deps chromium --only-shell
       - run: npm run test:browser
+
+  deployment:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4.3.0
+        with:
+          version: v3.19.0
+      - run: bash scripts/check-chart.sh
+      - name: Build local test images
+        run: |
+          docker build -t local/banterbox-api:ci ./api
+          docker build -t local/banterbox-database:ci ./database
+          docker build -t local/banterbox-ui:ci ./client
+      - name: Check packaged API auth guard
+        run: |
+          if output=$(docker run --rm -e AUTH_PROVIDER=stub local/banterbox-api:ci 2>&1); then
+            echo "The API image accepted the production auth stub" >&2
+            exit 1
+          fi
+          printf '%s\n' "$output"
+          grep -Fq 'AUTH_PROVIDER=stub requires a non-production API' <<< "$output"
+      - uses: helm/kind-action@v1.12.0
+        with:
+          cluster_name: banterbox-ci
+      - name: Load images into the test cluster
+        run: kind load docker-image --name banterbox-ci local/banterbox-api:ci local/banterbox-database:ci local/banterbox-ui:ci
+      - name: Verify SQLite persistence and switch UI profiles
+        run: bash scripts/check-deployment.sh
+      - name: Show workloads on failure
+        if: failure()
+        run: |
+          kubectl -n banterbox-ci get pods,pvc || true
+          kubectl -n banterbox-ci get events --sort-by=.lastTimestamp || true
+          kubectl -n banterbox-ci logs deployment/banterbox-db || true
+          kubectl -n banterbox-ci logs deployment/banterbox-ui || true
+
+  publish:
+    if: github.event_name != 'pull_request'
+    needs: [check, deployment]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - component: api
+            context: ./api
+          - component: database
+            context: ./database
+          - component: ui
+            context: ./client
+    steps:
+      - name: Resolve image settings
+        id: settings
+        env:
+          COMPONENT: ${{ matrix.component }}
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}-$COMPONENT" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: metadata
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.settings.outputs.image }}
+          flavor: latest=false
+          tags: |
+            type=raw,value=sha-${{ github.sha }}
+            type=ref,event=tag
+      - id: image
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.metadata.outputs.tags }}
+          labels: ${{ steps.metadata.outputs.labels }}
+      - name: Record the Helm image reference
+        env:
+          IMAGE: ${{ steps.settings.outputs.image }}
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: printf '`%s@%s`\n' "$IMAGE" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"

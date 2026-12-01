@@ -1,0 +1,36 @@
+sharedSecret: banterbox-api-key
+# For private images, set imagePullSecrets to [{name: ghcr-read}].
+api:
+  image:
+    repository: ghcr.io/vincentqdo/chat-app-api
+    digest: ""
+  clientOrigins:
+    - https://chat.example.com
+  auth:
+    provider: ""
+    existingSecret: ""
+  ingress:
+    enabled: true
+    className: traefik
+    host: api.example.com
+    tlsSecretName: banterbox-api-tls
+    # annotations:
+    #   cert-manager.io/cluster-issuer: letsencrypt
+database:
+  image:
+    repository: ghcr.io/vincentqdo/chat-app-database
+    digest: ""
+  persistence:
+    storageClass: local-path
+    size: 5Gi
+ui:
+  image:
+    repository: ghcr.io/vincentqdo/chat-app-ui
+    digest: ""
+  ingress:
+    enabled: true
+    className: traefik
+    host: chat.example.com
+    tlsSecretName: banterbox-ui-tls
+    # annotations:
+    #   cert-manager.io/cluster-issuer: letsencrypt

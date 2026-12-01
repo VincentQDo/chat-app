@@ -1,0 +1,109 @@
+{{- $name := printf "%s-db" .Release.Name -}}
+{{- $labels := dict "root" . "component" "database" -}}
+{{- $claim := default (printf "%s-data" $name) .Values.database.persistence.existingClaim -}}
+{{- if not .Values.database.persistence.existingClaim -}}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $claim }}
+  labels:
+    {{- include "banterbox.labels" $labels | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+    - ReadWriteOnce
+  {{- with .Values.database.persistence.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.database.persistence.size | quote }}
+---
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "banterbox.labels" $labels | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "banterbox.labels" $labels | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "banterbox.labels" $labels | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "banterbox.podSecurityContext" . | nindent 8 }}
+        fsGroup: 1000
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: database
+          securityContext:
+            {{- include "banterbox.containerSecurityContext" . | nindent 12 }}
+          image: {{ include "banterbox.image" .Values.database.image | quote }}
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: DB_DIR
+              value: /data
+            - name: API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "Set sharedSecret to the name of the API_KEY Secret" .Values.sharedSecret | quote }}
+                  key: API_KEY
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          startupProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            exec:
+              command:
+                - node
+                - -e
+                - >-
+                  fetch('http://127.0.0.1:8000/health', {
+                    headers: {'x-api-key': process.env.API_KEY},
+                    signal: AbortSignal.timeout(2000)
+                  }).then(response => { process.exitCode = response.ok ? 0 : 1; })
+                    .catch(() => { process.exitCode = 1; });
+            timeoutSeconds: 3
+          livenessProbe:
+            tcpSocket:
+              port: http
+          resources:
+            {{- toYaml .Values.database.resources | nindent 12 }}
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ $claim | quote }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "banterbox.labels" $labels | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "banterbox.labels" $labels | nindent 4 }}
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

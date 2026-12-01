@@ -1,0 +1,57 @@
+# Existing Secret containing API_KEY, shared by the API and database.
+sharedSecret: ""
+imagePullSecrets: []
+
+api:
+  image:
+    repository: ""
+    tag: ""
+    digest: ""
+  replicas: 1
+  clientOrigins: []
+  auth:
+    provider: ""
+    existingSecret: ""
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+  ingress:
+    enabled: false
+    className: ""
+    host: ""
+    tlsSecretName: ""
+    annotations: {}
+
+database:
+  image:
+    repository: ""
+    tag: ""
+    digest: ""
+  persistence:
+    existingClaim: ""
+    storageClass: null
+    size: 5Gi
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+
+ui:
+  # Defaults to the HTTPS API ingress host when enabled.
+  publicApiUrl: ""
+  enabled: true
+  image:
+    repository: ""
+    tag: ""
+    digest: ""
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+  ingress:
+    enabled: false
+    className: ""
+    host: ""
+    tlsSecretName: ""
+    annotations: {}
