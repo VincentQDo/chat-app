@@ -1,10 +1,10 @@
 import express from "express";
 import cors from "cors";
 import { createServer } from "node:http";
-import { randomUUID } from "node:crypto";
+import { chatChannel, roomCommands, RoomCommandError } from "./room-commands.js";
 import { Server } from "socket.io";
 import { createAuthProvider } from "./auth/provider.js";
-import { asyncHandler, authRouter, requireSession } from "./auth/http.js";
+import { asyncHandler, authRouter, bearerToken, requireSession } from "./auth/http.js";
 import { canJoinRoom, conversationsRouter } from "./conversations.js";
 import { socketSessions } from "./auth/socket.js";
 
@@ -60,7 +60,18 @@ app.get("/globalmessages", requireSession(provider), asyncHandler(async (_req, r
   res.json(messages.sort((a, b) => a.createdAt - b.createdAt));
 }));
 
+app.post("/rooms/:roomId/commands", requireSession(provider), asyncHandler(async (req, res) => {
+  const stream = io.sockets.sockets.get(req.body?.streamId);
+  if (!stream || stream.data.token !== bearerToken(req) || stream.data.session.user.id !== res.locals.session.user.id) {
+    return res.status(409).json({ error: "Reconnect to the room and try again." });
+  }
+  const result = await stream.data.commands.run(req.params.roomId, req.body);
+  if (result) res.json(result);
+  else res.sendStatus(204);
+}));
+
 app.use((error, _req, res, _next) => {
+  if (error instanceof RoomCommandError) return res.status(error.status).json({ error: error.message });
   if (error.status >= 400 && error.status < 500) {
     return res.status(error.status).json({ error: "Invalid request" });
   }
@@ -74,25 +85,12 @@ function requestedRoom(data) {
     ? roomId : null;
 }
 
-const chatChannel = (roomId) => `chat:${roomId}`;
-const typingSockets = new Map();
-
+const bindRoomCommands = roomCommands(io, databaseRequest);
 io.on("connection", (socket) => {
   const { user } = socket.data.session;
   socket.join(guestChannel(user.id));
-  const typingRooms = new Set();
-  const typingKey = (roomId) => JSON.stringify([roomId, user.id]);
-  const typing = (roomId) => ({ userId: user.id, displayName: user.displayName, roomId });
-
-  function stopTyping(roomId) {
-    if (!typingRooms.delete(roomId)) return;
-    const key = typingKey(roomId);
-    const active = typingSockets.get(key);
-    active.delete(socket.id);
-    if (active.size) return;
-    typingSockets.delete(key);
-    socket.to(chatChannel(roomId)).emit("typing:stop", typing(roomId));
-  }
+  const commands = bindRoomCommands(socket);
+  socket.data.commands = commands;
 
   function broadcastPresence(event) {
     io.emit(event, { error: null, message: { users: io.sockets.sockets.size } });
@@ -118,91 +116,24 @@ io.on("connection", (socket) => {
   socket.on("leave:room", (data) => {
     const roomId = requestedRoom(data);
     if (!roomId) return;
-    stopTyping(roomId);
+    commands.stopTyping(roomId);
     socket.leave(chatChannel(roomId));
   });
 
-  socket.on("typing:start", (data) => {
-    const roomId = requestedRoom(data);
-    if (!roomId || !socket.rooms.has(chatChannel(roomId))) return;
-    const key = typingKey(roomId);
-    const active = typingSockets.get(key) ?? new Set();
-    if (!active.size) socket.to(chatChannel(roomId)).emit("typing:start", typing(roomId));
-    active.add(socket.id);
-    typingRooms.add(roomId);
-    typingSockets.set(key, active);
-  });
+  for (const type of ["typing:start", "typing:stop", "read", "message"]) {
+    socket.on(type, async (data, ack) => {
+      try {
+        const result = await commands.run(requestedRoom(data), { ...data, type });
+        if (typeof ack === "function") ack(result ?? { error: null });
+      } catch (error) {
+        const message = error instanceof RoomCommandError ? error.message : "Could not save the update";
+        if (typeof ack === "function") ack({ error: message });
+        if (!(error instanceof RoomCommandError)) console.error("[api] Room command failed", error.message);
+      }
+    });
+  }
 
-  socket.on("typing:stop", (data) => stopTyping(requestedRoom(data)));
-
-  socket.on("read", async (data) => {
-    const roomId = requestedRoom(data);
-    if (!roomId || !socket.rooms.has(chatChannel(roomId)) || !Array.isArray(data?.statuses)) return;
-    const ids = [...new Set(data.statuses.slice(0, 100).map((status) => status?.messageId))];
-    const statuses = ids
-      .filter((id) => typeof id === "string" && id.length > 0 && id.length <= 128)
-      .map((id) => ({ messageId: id, userId: user.id, status: "read" }));
-    if (!statuses.length) return;
-
-    try {
-      const response = await databaseRequest("/messages/status", {
-        method: "PATCH",
-        body: { statuses, roomId },
-      });
-      if (!response.ok) throw new Error("Failed to save receipts");
-      const saved = await response.json();
-      io.to(chatChannel(roomId)).emit("read", { roomId, success: { statuses: saved } });
-    } catch (error) {
-      console.error("[api] Read receipt failed", error.message);
-    }
-  });
-
-  socket.on("message", async (data, ack) => {
-    const reply = typeof ack === "function" ? ack : () => {};
-    const roomId = requestedRoom(data);
-    const content = data?.content;
-    if (!roomId || !socket.rooms.has(chatChannel(roomId))) {
-      return reply({ error: "Join the chat before sending a message" });
-    }
-    if (typeof content !== "string" || !content.trim() || content.length > 2000) {
-      return reply({ error: "Messages must contain between 1 and 2,000 characters" });
-    }
-
-    stopTyping(roomId);
-    try {
-      const response = await databaseRequest("/messages", {
-        method: "POST",
-        body: {
-          messageId: randomUUID(),
-          userId: user.id,
-          authorDisplayName: user.displayName,
-          roomId,
-          content,
-          contentType: "text",
-          createdAt: Date.now(),
-          status: "delivered",
-        },
-      });
-      if (!response.ok) throw new Error("Failed to save message");
-      const message = await response.json();
-      const result = { roomId, error: null, message };
-      socket.to(chatChannel(roomId)).emit("message", result);
-      reply(result);
-      socket.emit("delivered", {
-        roomId,
-        success: { statuses: message.statuses.map((status) => ({ ...status, messageId: message.messageId })) },
-      });
-    } catch (error) {
-      console.error("[api] Message failed", error.message);
-      reply({ error: "Could not save the message" });
-    }
-  });
-
-  socket.on("disconnect", () => {
-    for (const roomId of typingRooms) stopTyping(roomId);
-    broadcastPresence("userDisconnected");
-  });
-
+  socket.on("disconnect", () => broadcastPresence("userDisconnected"));
   socket.on("error", (error) => console.error("[api] Socket error", error.message));
 });
 
