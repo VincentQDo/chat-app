@@ -1,52 +1,68 @@
-import { PlusIcon } from "lucide-react"
-import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar";
 import { NavUser } from "@/components/nav-user";
+import NewChat from "@/components/new-chat";
+import { useAuth } from "@/lib/auth-provider";
+import { useConversations } from "@/lib/conversations-provider";
 
 export default function AppSidebar() {
+  const pathname = usePathname();
+  const { token } = useAuth();
+  const { conversations, error, reload } = useConversations();
+  const { setOpenMobile } = useSidebar();
+  const names = new Set(["Global Chat"]);
+  const duplicates = new Set<string>();
+  for (const { peer } of conversations) {
+    if (names.has(peer.displayName)) duplicates.add(peer.displayName);
+    names.add(peer.displayName);
+  }
+  const links = [
+    { href: "/chat/global", name: "Global Chat", guestId: undefined },
+    ...conversations.map(({ roomId, peer }) => ({
+      href: `/chat/dm/${encodeURIComponent(roomId)}`,
+      name: duplicates.has(peer.displayName) ? `${peer.displayName} · ${peer.id.slice(0, 8)}` : peer.displayName,
+      guestId: peer.id,
+    })),
+  ];
+
   return (
     <Sidebar variant="inset">
       <SidebarHeader>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              asChild
-              className="data-[slot=sidebar-menu-button]:!p-1.5"
-            >
-              <a href="#">
-                <span className="text-lg font-semibold">Banterbox</span>
-              </a>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
+        <Link href="/chat/global" onClick={() => setOpenMobile(false)} className="p-1.5 text-lg font-semibold">
+          Banterbox
+        </Link>
       </SidebarHeader>
       <SidebarContent>
-        <SidebarMenu>
+        {token && (
           <SidebarGroup>
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                className="data-[slot=sidebar-menu-button]:!p-1.5 text-base"
-              >
-                <span>New Chat <PlusIcon className="inline-block w-4 h-4 ml-1" /></span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
+            <SidebarMenu>
+              <SidebarMenuItem><NewChat /></SidebarMenuItem>
+            </SidebarMenu>
           </SidebarGroup>
-          <SidebarGroup>
-            <SidebarGroupLabel>Active Chats</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  className="data-[slot=sidebar-menu-button]:!p-1.5 text-base"
-                >
-                  <span>Global Chat</span>
+        )}
+        <SidebarGroup>
+          <SidebarGroupLabel>Active Chats</SidebarGroupLabel>
+          <SidebarMenu>
+            {links.map(({ href, name, guestId }) => (
+              <SidebarMenuItem key={href}>
+                <SidebarMenuButton asChild isActive={pathname === href} className="text-base">
+                  <Link href={href} title={guestId} aria-current={pathname === href ? "page" : undefined} onClick={() => setOpenMobile(false)}>
+                    <span className="truncate">{name}</span>
+                  </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        </SidebarMenu>
+            ))}
+            {error && (
+              <SidebarMenuItem>
+                <p role="alert" className="px-2 text-sm">Could not load direct messages.</p>
+                <SidebarMenuButton onClick={reload}>Try again</SidebarMenuButton>
+              </SidebarMenuItem>
+            )}
+          </SidebarMenu>
+        </SidebarGroup>
       </SidebarContent>
-      <SidebarFooter>
-        <NavUser />
-      </SidebarFooter>
+      <SidebarFooter><NavUser /></SidebarFooter>
     </Sidebar>
-  )
+  );
 }
