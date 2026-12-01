@@ -21,7 +21,7 @@ For local sign-in and real messaging:
 npm run dev:live
 ```
 
-Choose a username to join. Use two browser profiles to try messaging as different guests.
+Choose a username to join. Use two browser profiles to try messaging as different guests. To start a private conversation, choose **Share guest ID** from one guest’s user menu, then paste the ID into **New Chat** in the other profile. Either guest can reopen the conversation from the sidebar or by entering the same ID again.
 
 The launcher starts SQLite on port 8000, the API on 8080, and the client on 3000. It labels the logs, waits for services to be ready, and shuts them down on Ctrl+C. Both dev modes reload when you edit their source. Copy [.env.example](.env.example) to a root `.env` to change the ports, shared local API key, or database directory.
 
@@ -46,4 +46,4 @@ npx playwright install chromium --only-shell
 npm run test:browser
 ```
 
-The browser test starts its own live stack and disposable SQLite database. It joins as two guests, verifies delivery and read receipts, reloads history, and checks that sign-out revokes HTTP and Socket.IO access.
+The browser tests run against a live stack and disposable SQLite database. They cover global and direct messages, guest session recovery, and access to private conversations.
