@@ -1,14 +1,14 @@
 import type { AuthenticatedSession, Session } from "@/models/auth";
 import { fetchData } from "./backend-service";
 
-export async function signIn(email: string, password: string): Promise<AuthenticatedSession> {
-  const response = await fetchData("/auth/sign-in", undefined, {
+export async function joinGuest(username: string): Promise<AuthenticatedSession> {
+  const response = await fetchData("/auth/guest", undefined, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ username }),
   });
-  if (response.status === 401) throw new Error("Invalid email or password.");
-  if (!response.ok) throw new Error("Sign-in is unavailable. Try again.");
+  if (response.status === 400) throw new Error("Choose a username between 1 and 40 characters.");
+  if (!response.ok) throw new Error("Chat is unavailable. Try again.");
   return response.json();
 }
 

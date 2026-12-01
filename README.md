@@ -21,24 +21,17 @@ For local sign-in and real messaging:
 npm run dev:live
 ```
 
-Open the same URL and sign in with either test account. Use two separate browser tabs or profiles to exercise messages and receipts.
-
-| Email | Password |
-| --- | --- |
-| alex@example.test | local-chat |
-| maya@example.test | local-chat |
+Choose a username to join. Use two browser profiles to try messaging as different guests.
 
 The launcher starts SQLite on port 8000, the API on 8080, and the client on 3000. It labels the logs, waits for services to be ready, and shuts them down on Ctrl+C. Both dev modes reload when you edit their source. Copy [.env.example](.env.example) to a root `.env` to change the ports, shared local API key, or database directory.
 
 Live development stores data in `database/data/data.db` by default. For a disposable database with a sample message, use `npm run dev:live -- --temp-db`. The launcher deletes that database on shutdown. The database applies pending migrations before it accepts requests. For an explicit migration command or to inspect migration status, use `npm --prefix database run migrate` or `npm --prefix database run migrate:status` with the same `DB_DIR` as the service.
 
-## Auth
+## Guest identity
 
-The app uses a provider-independent user shape and a single session contract. The browser signs in at `POST /auth/sign-in`, restores its session using `GET /auth/session`, and revokes it with `POST /auth/sign-out`. The API validates the same session for HTTP and Socket.IO. Chat writes use the authenticated user ID and store a display name for rendering. Older message records keep their original author labels.
+`POST /auth/guest` takes a username (1–40 characters) and returns a generated ID and a random bearer token. Names can repeat. The browser keeps the ID and token in local storage on that UI origin. The API uses the token to look up the sender for HTTP and Socket.IO requests. SQLite stores the token hash alongside the ID, name, and expiration, so guests can return after a reload or server restart. Signing out revokes the token. Clearing browser storage, changing UI origin, or reaching the 90-day expiration requires joining as a new guest.
 
-The local provider’s sessions expire after eight hours and clear when the API restarts. Signup and password reset display an unavailable state until a provider supports them. To add a provider, implement the interface in [provider.js](api/src/auth/provider.js) and register it in `createAuthProvider`. Map provider identities to stable app user IDs in that adapter.
-
-The stub is loopback-only and refused in production. Externally hosted production client builds require `NEXT_PUBLIC_CLIENT_MODE=live` and `NEXT_PUBLIC_API_URL`. A production API deployment requires a real provider, the database service URL (`DB_URL`), matching `API_KEY` values on both services, and the browser’s origin in `CLIENT_ORIGIN`.
+Set `AUTH_PROVIDER=guest` for the API, with `DB_URL`, the database's matching `API_KEY`, and the UI origins in `CLIENT_ORIGIN`. The Helm chart selects guest mode by default.
 
 ## Deployment
 
@@ -53,4 +46,4 @@ npx playwright install chromium --only-shell
 npm run test:browser
 ```
 
-The browser test starts its own live stack and disposable SQLite database. It signs in as two users, verifies delivery and read receipts, reloads history, and checks that sign-out revokes HTTP and Socket.IO access.
+The browser test starts its own live stack and disposable SQLite database. It joins as two guests, verifies delivery and read receipts, reloads history, and checks that sign-out revokes HTTP and Socket.IO access.

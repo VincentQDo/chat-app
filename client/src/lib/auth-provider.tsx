@@ -11,16 +11,25 @@ type AuthState =
   | { status: "signed-in"; user: AuthUser; token?: string; expiresAt?: number };
 
 type AuthContextType = AuthState & {
-  signIn: (email: string, password: string) => Promise<void>;
+  joinGuest: (username: string) => Promise<void>;
   logOut: () => Promise<void>;
   endSession: (token: string) => void;
   retry: () => void;
 };
 
 const AuthContext = createContext<AuthContextType | null>(null);
-const storageKey = "chat.session";
+const storageKey = "chat.guest";
 const signedOut: AuthState = { status: "signed-out", user: null };
 const mockSession: AuthState = { status: "signed-in", user: mockCurrentUser };
+
+function readGuestToken() {
+  try {
+    const guest = JSON.parse(localStorage.getItem(storageKey) || "null");
+    return typeof guest?.token === "string" ? guest.token as string : null;
+  } catch {
+    return null;
+  }
+}
 
 export function useAuth() {
   const context = useContext(AuthContext);
@@ -35,21 +44,22 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
 
   const startSession = useCallback((session: AuthenticatedSession) => {
     currentToken.current = session.token;
-    sessionStorage.setItem(storageKey, session.token);
+    localStorage.setItem(storageKey, JSON.stringify({ id: session.user.id, token: session.token }));
     setState({ status: "signed-in", ...session });
   }, []);
 
   const endSession = useCallback((token: string) => {
     if (currentToken.current !== token) return;
     currentToken.current = undefined;
-    sessionStorage.removeItem(storageKey);
+    if (readGuestToken() === token) localStorage.removeItem(storageKey);
     setState(signedOut);
   }, []);
 
   useEffect(() => {
     if (isMockMode) return;
-    const token = sessionStorage.getItem(storageKey);
+    const token = readGuestToken();
     if (!token) {
+      currentToken.current = undefined;
       setState(signedOut);
       return;
     }
@@ -58,7 +68,7 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
     setState({ status: "loading", user: null });
     auth.restoreSession(token, controller.signal).then((session) => {
       if (controller.signal.aborted || currentToken.current !== token) return;
-      if (session) startSession({ token, ...session });
+      if (session) setState({ status: "signed-in", token, ...session });
       else endSession(token);
     }).catch(() => {
       if (!controller.signal.aborted && currentToken.current === token) {
@@ -66,7 +76,17 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
       }
     });
     return () => controller.abort();
-  }, [attempt, endSession, startSession]);
+  }, [attempt, endSession]);
+
+  useEffect(() => {
+    function syncGuest(event: StorageEvent) {
+      if (event.storageArea === localStorage && (event.key === storageKey || event.key === null)) {
+        setAttempt(value => value + 1);
+      }
+    }
+    window.addEventListener("storage", syncGuest);
+    return () => window.removeEventListener("storage", syncGuest);
+  }, []);
 
   useEffect(() => {
     if (state.status !== "signed-in") return;
@@ -84,9 +104,9 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
     return () => clearTimeout(timer);
   }, [state, endSession]);
 
-  async function signIn(email: string, password: string) {
+  async function joinGuest(username: string) {
     if (isMockMode) setState(mockSession);
-    else startSession(await auth.signIn(email, password));
+    else startSession(await auth.joinGuest(username));
   }
 
   async function logOut() {
@@ -101,7 +121,7 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
   }
 
   return (
-    <AuthContext.Provider value={{ ...state, signIn, logOut, endSession, retry: () => setAttempt((value) => value + 1) }}>
+    <AuthContext.Provider value={{ ...state, joinGuest, logOut, endSession, retry: () => setAttempt((value) => value + 1) }}>
       {children}
     </AuthContext.Provider>
   );

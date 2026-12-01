@@ -52,7 +52,7 @@ export function NavUser() {
             >
               <div className="grid flex-1 text-left text-sm leading-tight">
                 <span className="truncate font-medium">{user?.displayName ?? "N/A"}</span>
-                <span className="truncate text-xs">{user?.email ?? "N/A"}</span>
+                {user?.email && <span className="truncate text-xs">{user.email}</span>}
               </div>
               <ChevronsUpDown className="ml-auto size-4" />
             </SidebarMenuButton>
@@ -67,7 +67,7 @@ export function NavUser() {
               <div className="flex flex-col gap-4 px-1 py-1.5 text-left text-sm">
                 <div className="grid flex-1 text-left text-sm leading-tight">
                   <span className="truncate font-medium">{user?.displayName ?? "N/A"}</span>
-                  <span className="truncate text-xs">{user?.email ?? "N/A"}</span>
+                  {user?.email && <span className="truncate text-xs">{user.email}</span>}
                 </div>
                 <div className='flex items-center space-x-2'>
                   <Label htmlFor="compact-mode">Compact Mode</Label>

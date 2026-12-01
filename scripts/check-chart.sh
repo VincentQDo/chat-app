@@ -5,13 +5,12 @@ chart=deploy/helm/banterbox
 common=deploy/values/ci.yaml
 self_hosted=deploy/values/self-hosted.yaml
 external_ui=deploy/values/external-ui.yaml
-production=(--set api.replicas=1 --set api.auth.provider=example-production-provider)
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 
 for profile in "$self_hosted" "$external_ui"; do
-  helm lint "$chart" --strict -f "$common" -f "$profile" "${production[@]}"
-  helm template banterbox "$chart" -f "$common" -f "$profile" "${production[@]}" \
+  helm lint "$chart" --strict -f "$common" -f "$profile"
+  helm template banterbox "$chart" -f "$common" -f "$profile" \
     --show-only templates/api.yaml --show-only templates/database.yaml > "$scratch/${profile##*/}"
 done
 diff -u "$scratch/self-hosted.yaml" "$scratch/external-ui.yaml"
@@ -50,7 +49,7 @@ if helm template banterbox "$chart" -f "$common" --set api.replicas=2 > "$scratc
 fi
 grep -q replicas "$scratch/replicas.log"
 
-helm template banterbox "$chart" -f "$common" --set database.persistence.storageClass=null > "$scratch/default.yaml"
+helm template banterbox "$chart" -f "$common" --set database.persistence.storageClass=null --set-string ui.publicApiUrl= > "$scratch/default.yaml"
 if grep -q 'storageClassName:' "$scratch/default.yaml"; then
   echo "Expected Kubernetes to select the default storage class" >&2
   exit 1

@@ -1,7 +1,7 @@
 export interface AuthUser {
   id: string;
   displayName: string;
-  email: string;
+  email?: string;
 }
 
 export interface Session {

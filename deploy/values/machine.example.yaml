@@ -7,7 +7,7 @@ api:
   clientOrigins:
     - https://chat.example.com
   auth:
-    provider: ""
+    provider: guest
     existingSecret: ""
   ingress:
     enabled: true

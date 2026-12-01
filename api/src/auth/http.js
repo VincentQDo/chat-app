@@ -28,7 +28,17 @@ export function authRouter(provider, onSignOut) {
     next();
   });
 
+  router.post("/guest", asyncHandler(async (req, res) => {
+    if (!provider.joinGuest) return res.sendStatus(404);
+    const username = req.body?.username;
+    if (typeof username !== "string" || !username.trim() || username.length > 40) {
+      return res.status(400).json({ error: "Choose a username between 1 and 40 characters." });
+    }
+    res.status(201).json(await provider.joinGuest(username.trim()));
+  }));
+
   router.post("/sign-in", asyncHandler(async (req, res) => {
+    if (!provider.signIn) return res.sendStatus(404);
     const { email, password } = req.body ?? {};
     if (typeof email !== "string" || typeof password !== "string") {
       return res.status(400).json({ error: "Email and password are required" });

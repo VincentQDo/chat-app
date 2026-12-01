@@ -156,7 +156,7 @@ try {
     if (temporary) await seedDatabase();
     run("api", "api", ["--watch", "src/app.js"], {
       ...localService,
-      AUTH_PROVIDER: "stub",
+      AUTH_PROVIDER: "guest",
       PORT: String(apiPort),
       DB_URL: databaseUrl,
       CLIENT_ORIGIN: `${clientUrl},http://localhost:${clientPort}`,
