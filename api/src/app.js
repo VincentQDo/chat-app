@@ -1,5 +1,6 @@
 import { historyQuery } from "./history.js";
 import express from "express";
+import { retryPresence } from "./presence-sync.js";
 import { createPresence } from "./presence.js";
 import cors from "cors";
 import { createServer } from "node:http";
@@ -157,9 +158,6 @@ io.on("connection", (socket) => {
 
 // Reconcile the previous process's sockets before accepting connections.
 if (process.env.AUTH_PROVIDER === "guest") {
-  while (true) {
-    try { await writePresence({ reset: true }); break; }
-    catch { await new Promise(resolve => setTimeout(resolve, 1000)); }
-  }
+  await retryPresence(() => writePresence({ reset: true }));
 }
 server.listen(port, host, () => console.log(`Listening on http://${host}:${port}`));
