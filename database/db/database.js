@@ -119,24 +119,29 @@ export function deleteMessage(messageId) {
   });
 }
 
-/**
- * @param {any} [limit] Default to 100 if not provided
- * @param {any} [offset] Default to 0 if not provided
- * @returns {Promise<Message[]>} Promise of messages object array
- * */
-export function getAllMessages(limit = 100, offset = 0, roomId = null, cursor) {
-  const lim = Number(limit);
-  if (!Number.isSafeInteger(lim) || lim < 1 || lim > 100) {
-    return Promise.reject(Object.assign(new Error("Invalid page size"), { status: 400 }));
+function parseHistoryPage(limit, offset, cursor) {
+  function decimal(value, maximum, minimum) {
+    if ((typeof value !== "string" && typeof value !== "number") || !/^\d+$/.test(String(value))) {
+      throw Object.assign(new Error("Expected a decimal integer"), { status: 400 });
+    }
+    const parsed = Number(value);
+    if (!Number.isSafeInteger(parsed) || parsed < minimum || parsed > maximum) {
+      throw Object.assign(new Error("History parameter out of range"), { status: 400 });
+    }
+    return parsed;
   }
-  const off = Number.isSafeInteger(offset) ? offset : 0;
 
-  console.log(
-    "Fetching messages with the following limit and offset:",
-    lim,
-    off,
-  );
+  const page = { limit: decimal(limit, 100, 1), offset: decimal(offset, Number.MAX_SAFE_INTEGER, 0), edge: null };
+  if (cursor !== undefined) {
+    const match = typeof cursor === "string" && /^(before|after):(\d{1,16}):([^\r\n]{1,128})$/.exec(cursor);
+    if (!match) throw Object.assign(new Error("Invalid history cursor"), { status: 400 });
+    page.edge = { newer: match[1] === "after", time: decimal(match[2], Number.MAX_SAFE_INTEGER, 0), id: match[3] };
+  }
+  return page;
+}
 
+export async function getAllMessages(limit = 100, offset = 0, roomId = null, cursor) {
+  const page = parseHistoryPage(limit, offset, cursor);
   return new Promise((resolve, reject) => {
     const params = [];
     let sql = "SELECT * FROM messages";
@@ -145,18 +150,14 @@ export function getAllMessages(limit = 100, offset = 0, roomId = null, cursor) {
       params.push(roomId);
     }
     let direction = "DESC";
-    if (cursor !== undefined) {
-      const match = typeof cursor === "string" && /^(before|after):(\d{1,16}):([^\n]{1,128})$/.exec(cursor);
-      if (!match || !Number.isSafeInteger(Number(match[2]))) {
-        return reject(Object.assign(new Error("Invalid history cursor"), { status: 400 }));
-      }
-      const newer = match[1] === "after";
-      sql += ` AND (createdAt, messageId) ${newer ? ">" : "<"} (?, ?)`;
-      params.push(Number(match[2]), match[3]);
-      if (newer) direction = "ASC";
+    if (page.edge) {
+      sql += roomId ? " AND " : " WHERE ";
+      sql += page.edge.newer ? "(createdAt, messageId) > (?, ?)" : "(createdAt, messageId) < (?, ?)";
+      params.push(page.edge.time, page.edge.id);
+      if (page.edge.newer) direction = "ASC";
     }
     sql += ` ORDER BY createdAt ${direction}, messageId ${direction} LIMIT ? OFFSET ?`;
-    params.push(lim, off);
+    params.push(page.limit, page.offset);
 
     db.all(sql, params, (err, rows) => {
       if (err) {
