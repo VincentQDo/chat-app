@@ -35,3 +35,29 @@ export function deliveryLabel(message: Message): string {
   if (message.status === 'delivered' || statuses.some(receipt => receipt.status === 'delivered')) return 'Delivered';
   return 'Sent';
 }
+
+// A sender can receive a receipt over SSE before its HTTP send resolves with the saved message.
+export class ReceiptBuffer {
+  #pending = new Map<string, Receipt[]>();
+
+  reconcile(message: Message) {
+    const receipts = this.#pending.get(message.messageId);
+    if (!receipts) return message;
+    this.#pending.delete(message.messageId);
+    return withStatuses(message, receipts);
+  }
+
+  apply(messages: Message[], receipts: Receipt[]) {
+    const known = new Set(messages.map(message => message.messageId));
+    const updates = new Map<string, Receipt[]>();
+    for (const receipt of receipts) {
+      const target = known.has(receipt.messageId) ? updates : this.#pending;
+      const existing = target.get(receipt.messageId) ?? [];
+      target.set(receipt.messageId, [...existing, receipt].slice(-100));
+    }
+    while (this.#pending.size > messageLimit) {
+      this.#pending.delete(this.#pending.keys().next().value!);
+    }
+    return messages.map(message => withStatuses(message, updates.get(message.messageId) ?? []));
+  }
+}

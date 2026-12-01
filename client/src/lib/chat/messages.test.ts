@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Message } from '#lib/types';
-import { deliveryLabel, mergeMessages, messageLimit } from './messages.ts';
+import { deliveryLabel, mergeMessages, messageLimit, ReceiptBuffer } from './messages.ts';
 
 function message(index: number): Message {
   return { messageId: String(index), userId: 'sender', roomId: 'global', content: String(index), createdAt: index };
@@ -20,4 +20,12 @@ test('repeated reconnects keep one copy of the newest messages within the retent
   const rows = Array.from({ length: messageLimit + 20 }, (_, i) => message(i));
   const result = mergeMessages(mergeMessages([], rows), rows.slice(0, 100).reverse());
   assert.deepEqual(result.map(row => row.messageId), rows.slice(-messageLimit).map(row => row.messageId));
+});
+
+test('receipts delivered before a send acknowledgment are applied when the message arrives', () => {
+  const buffer = new ReceiptBuffer();
+  const receipt = { messageId: '1', userId: 'peer', status: 'read' as const };
+  assert.deepEqual(buffer.apply([], [receipt]), []);
+  assert.equal(deliveryLabel(buffer.reconcile(message(1))), 'Read');
+  assert.equal(deliveryLabel(buffer.reconcile(message(1))), 'Sent');
 });

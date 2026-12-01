@@ -1,5 +1,5 @@
 import type { AuthUser, Message, TypingUser } from '#lib/types';
-import { mergeMessages, messageLimit, withStatuses, type Receipt } from './messages';
+import { mergeMessages, ReceiptBuffer } from './messages';
 
 interface RoomOptions {
   roomId: string;
@@ -41,7 +41,7 @@ export class Room {
   #retryTimer?: ReturnType<typeof setTimeout>;
   #retryDelay = 1000;
   #conversationTimer?: ReturnType<typeof setTimeout>;
-  #earlyReceipts = new Map<string, Receipt[]>();
+  #receipts = new ReceiptBuffer();
 
   constructor(options: RoomOptions) {
     this.options = options;
@@ -91,7 +91,7 @@ export class Room {
     });
     const onReceipts = (event: MessageEvent) => {
       const data = JSON.parse(event.data);
-      if (data.roomId === this.options.roomId) this.#applyReceipts(data.success.statuses);
+      if (data.roomId === this.options.roomId) this.messages = this.#receipts.apply(this.messages, data.success.statuses);
     };
     source.addEventListener('read', onReceipts);
     source.addEventListener('delivered', onReceipts);
@@ -148,13 +148,7 @@ export class Room {
   }
 
   #receive(items: Message[]) {
-    const enriched = items.map(message => {
-      const receipts = this.#earlyReceipts.get(message.messageId);
-      if (!receipts) return message;
-      this.#earlyReceipts.delete(message.messageId);
-      return withStatuses(message, receipts);
-    });
-    this.messages = mergeMessages(this.messages, enriched);
+    this.messages = mergeMessages(this.messages, items.map(message => this.#receipts.reconcile(message)));
   }
 
   async refreshHistory() {
@@ -162,7 +156,9 @@ export class Room {
     const request = new AbortController();
     this.#historyRequest = request;
     try {
-      const response = await fetch(`${this.#path}/messages`, { signal: request.signal, cache: 'no-store' });
+      const response = await fetch(`${this.#path}/messages`, {
+        signal: AbortSignal.any([request.signal, AbortSignal.timeout(15000)]), cache: 'no-store',
+      });
       if (!response.ok) {
         if (!request.signal.aborted) this.historyError = true;
         return response.status;
@@ -184,25 +180,10 @@ export class Room {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ streamId: this.#streamId, ...command }),
-      signal: this.#lifetime.signal,
+      signal: AbortSignal.any([this.#lifetime.signal, AbortSignal.timeout(15000)]),
     });
     if (!response.ok) throw new Error('Chat command failed');
     return response;
-  }
-
-  #applyReceipts(receipts: Receipt[]) {
-    const known = new Set(this.messages.map(message => message.messageId));
-    const updates = new Map<string, Receipt[]>();
-    for (const receipt of receipts) {
-      // A receipt can arrive before the sender's HTTP response supplies the message ID.
-      const target = known.has(receipt.messageId) ? updates : this.#earlyReceipts;
-      const existing = target.get(receipt.messageId) ?? [];
-      target.set(receipt.messageId, [...existing, receipt].slice(-100));
-    }
-    while (this.#earlyReceipts.size > messageLimit) {
-      this.#earlyReceipts.delete(this.#earlyReceipts.keys().next().value!);
-    }
-    this.messages = this.messages.map(message => withStatuses(message, updates.get(message.messageId) ?? []));
   }
 
   focus(focused: boolean) {
@@ -225,7 +206,8 @@ export class Room {
         if (!unread.length) return;
         const ids = unread.map(({ messageId }) => ({ messageId }));
         if (!this.options.mock) await this.#command({ type: 'read', statuses: ids });
-        this.#applyReceipts(ids.map(item => ({ ...item, userId: this.options.user.id, status: 'read' })));
+        const receipts = ids.map(item => ({ ...item, userId: this.options.user.id, status: 'read' as const }));
+        this.messages = this.#receipts.apply(this.messages, receipts);
       }
     } catch {
       // A reconnect, refocus or incoming message will retry outstanding reads.
