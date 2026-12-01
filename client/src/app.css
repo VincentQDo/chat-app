@@ -1,0 +1,11 @@
+@import "tailwindcss" source(none);
+@source "./routes";
+@source "./lib";
+
+@plugin "daisyui" {
+  themes: night --default, light;
+}
+
+html {
+  font-family: system-ui, sans-serif;
+}

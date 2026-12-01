@@ -37,3 +37,6 @@ next-env.d.ts
 
 # Browser test build
 /.next-test/
+
+# SvelteKit generated route types and adapter artifacts
+/.svelte-kit/

@@ -37,14 +37,7 @@ export function publicSession(payload: unknown): Session {
       typeof expiresAt !== 'number' || !Number.isFinite(expiresAt)) {
     error(503, 'Invalid session response.');
   }
-  return {
-    user: {
-      id: user.id,
-      displayName: user.displayName,
-      ...('email' in user && typeof user.email === 'string' && { email: user.email })
-    },
-    expiresAt
-  };
+  return { user: { id: user.id, displayName: user.displayName }, expiresAt };
 }
 
 export function saveSession(event: RequestEvent, token: string, expiresAt: number) {
