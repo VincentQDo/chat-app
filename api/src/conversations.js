@@ -1,3 +1,4 @@
+import { withAuthorPresence } from "./roster.js";
 import { historyQuery } from "./history.js";
 import { Router } from "express";
 import { asyncHandler } from "./auth/http.js";
@@ -5,14 +6,17 @@ import { asyncHandler } from "./auth/http.js";
 const uuidPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const userQuery = (userId) => new URLSearchParams({ userId }).toString();
 
-export async function canJoinRoom(databaseRequest, roomId, userId) {
-  if (roomId === "global") return true;
-  if (!uuidPattern.test(roomId)) return false;
+// null denies access; the global room derives its roster from connected sockets.
+export async function roomAccess(databaseRequest, roomId, userId) {
+  if (roomId === "global") return { peer: null };
+  if (!uuidPattern.test(roomId)) return null;
   const response = await databaseRequest(`/conversations/${roomId}?${userQuery(userId)}`);
-  await response.body?.cancel();
-  if (response.status === 404) return false;
-  if (!response.ok) throw new Error("Conversation membership unavailable");
-  return true;
+  if (!response.ok) {
+    await response.body?.cancel();
+    if (response.status === 404) return null;
+    throw new Error("Conversation membership unavailable");
+  }
+  return response.json();
 }
 
 async function sendConversationResponse(response, res) {
@@ -54,6 +58,7 @@ export function conversationsRouter(databaseRequest, notifyParticipants) {
     if (!uuidPattern.test(roomId)) return res.sendStatus(404);
     const { id } = res.locals.session.user;
     const response = await databaseRequest(`/conversations/${roomId}/messages?${historyQuery(req.query, { userId: id })}`);
+    if (response.ok) return res.json((await response.json()).map(withAuthorPresence));
     await sendConversationResponse(response, res);
   }));
 

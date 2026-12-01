@@ -1,3 +1,4 @@
+import { withAuthorPresence } from "./roster.js";
 import { deliverReads } from "./receipt-delivery.js";
 import { randomUUID } from "node:crypto";
 
@@ -84,7 +85,7 @@ export function roomCommands(io, databaseRequest) {
             },
           });
           if (!response.ok) throw new Error("Could not save the message");
-          const message = await response.json();
+          const message = withAuthorPresence(await response.json());
           const result = { roomId, error: null, message };
           socket.to(chatChannel(roomId)).emit("message", result);
           socket.emit("delivered", {

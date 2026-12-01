@@ -122,7 +122,7 @@
     <div bind:this={transcript} class="mx-auto w-full max-w-4xl">
       {#if room.earlier}<button class="btn btn-sm" disabled={room.paging} onclick={() => loadPage('before')}>Load earlier</button>{/if}
       {#each room.messages as message (message.messageId)}
-        <div data-id={message.messageId} {@attach observeRow}><MessageRow {message} online={options.mock || !room.ready ? undefined : online.has(message.userId)} user={room.options.user} compact={preferences.compact} {clock} /></div>
+        <div data-id={message.messageId} {@attach observeRow}><MessageRow {message} online={options.mock || !room.ready ? undefined : online.has(message.authorPresenceId ?? '')} user={room.options.user} compact={preferences.compact} {clock} /></div>
       {/each}
       {#if room.newer}<button class="btn btn-sm" disabled={room.paging} onclick={() => loadPage('after')}>Load newer</button>{/if}
       {#if room.pending}
