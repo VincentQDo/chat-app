@@ -87,11 +87,23 @@ export class MigrationManager {
       this.db.exec(statement, (error) => error ? reject(error) : resolve());
     });
 
-    await exec('BEGIN IMMEDIATE');
+    const firstRow = (statement) => new Promise((resolve, reject) => {
+      this.db.get(statement, (error, row) => error ? reject(error) : resolve(row));
+    });
+    // Rebuilding a parent table with enforcement on would cascade its DROP into child tables.
+    const rebuild = /^-- rebuild-referenced-table\r?\n/.test(sql);
+    const restoreForeignKeys = rebuild && (await firstRow('PRAGMA foreign_keys')).foreign_keys === 1;
+    if (restoreForeignKeys) await exec('PRAGMA foreign_keys = OFF');
+    let transactionOpen = false;
     try {
+      await exec('BEGIN IMMEDIATE');
+      transactionOpen = true;
       const applied = await this.getAppliedMigrations();
       if (!applied.includes(migration.version)) {
         await exec(sql);
+        if (restoreForeignKeys && await firstRow('PRAGMA foreign_key_check')) {
+          throw new Error(`Foreign key violation in migration ${migration.version}`);
+        }
         await new Promise((resolve, reject) => {
           this.db.run(
             'INSERT INTO schema_migrations (version, description) VALUES (?, ?)',
@@ -101,14 +113,17 @@ export class MigrationManager {
         });
       }
       await exec('COMMIT');
+      transactionOpen = false;
       if (!applied.includes(migration.version)) console.log(`✓ Applied migration: ${migration.version}`);
     } catch (error) {
       try {
-        await exec('ROLLBACK');
+        if (transactionOpen) await exec('ROLLBACK');
       } catch (rollbackError) {
         console.error('Migration rollback failed:', rollbackError.message);
       }
       throw error;
+    } finally {
+      if (restoreForeignKeys) await exec('PRAGMA foreign_keys = ON');
     }
   }
 

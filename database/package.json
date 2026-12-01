@@ -10,7 +10,8 @@
     "migrate:status": "node scripts/migrate.js status",
     "db:reset": "rm -f data/data.db && npm run migrate",
     "start": "node app.js",
-    "dev": "node --watch app.js"
+    "dev": "node --watch app.js",
+    "test": "node --test tests/*.test.js"
   },
   "author": "",
   "license": "ISC",

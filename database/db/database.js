@@ -329,13 +329,17 @@ export function markMessagesAsReadPrepared(statuses, roomId = null) {
     INSERT INTO message_status (messageId, userId, status, updatedAt)
     SELECT receipts.messageId, receipts.userId, receipts.status, ?
     FROM receipts JOIN messages ON messages.messageId = receipts.messageId
-    WHERE ? IS NULL OR messages.roomId = ?
+    WHERE messages.roomId = ?
+      AND (messages.roomId = 'global' OR EXISTS (
+        SELECT 1 FROM room_members AS member
+        WHERE member.roomId = messages.roomId AND member.userId = receipts.userId
+      ))
     ON CONFLICT(messageId, userId) DO UPDATE
     SET status = excluded.status, updatedAt = excluded.updatedAt
     RETURNING messageId, userId, status, updatedAt
   `;
   return new Promise((resolve, reject) => {
-    db.all(sql, [...values, updatedAt, roomId, roomId], (error, saved) => {
+    db.all(sql, [...values, updatedAt, roomId ?? "global"], (error, saved) => {
       if (error) reject(error);
       else resolve(saved);
     });
