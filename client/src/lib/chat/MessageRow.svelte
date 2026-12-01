@@ -14,7 +14,7 @@
   const name = $derived(mine ? user.displayName : message.authorDisplayName || message.userId);
 </script>
 
-<article class={compact ? 'grid min-w-0 grid-cols-[2rem_1fr] gap-x-3 py-1.5' : `chat ${mine ? 'chat-end' : 'chat-start'}`}>
+<article data-message={message.messageId} class={compact ? 'grid min-w-0 grid-cols-[2rem_1fr] gap-x-3 py-1.5' : `chat ${mine ? 'chat-end' : 'chat-start'}`}>
   <div class={compact ? 'row-span-2' : 'chat-image avatar'}>
     <span aria-hidden="true" class="grid size-8 place-items-center rounded-full bg-base-300 text-xs font-semibold text-base-content">
       {Array.from(name)[0]?.toUpperCase() || '?'}

@@ -124,9 +124,11 @@ export function deleteMessage(messageId) {
  * @param {any} [offset] Default to 0 if not provided
  * @returns {Promise<Message[]>} Promise of messages object array
  * */
-export function getAllMessages(limit = 100, offset = 0, roomId = null) {
-  let lim = Number.isSafeInteger(limit) ? Number(limit) : 100;
-  lim = Math.min(lim, 200);
+export function getAllMessages(limit = 100, offset = 0, roomId = null, cursor) {
+  const lim = Number(limit);
+  if (!Number.isSafeInteger(lim) || lim < 1 || lim > 100) {
+    return Promise.reject(Object.assign(new Error("Invalid page size"), { status: 400 }));
+  }
   const off = Number.isSafeInteger(offset) ? offset : 0;
 
   console.log(
@@ -142,7 +144,18 @@ export function getAllMessages(limit = 100, offset = 0, roomId = null) {
       sql += " WHERE roomId = ?";
       params.push(roomId);
     }
-    sql += " ORDER BY createdAt DESC LIMIT ? OFFSET ?";
+    let direction = "DESC";
+    if (cursor !== undefined) {
+      const match = typeof cursor === "string" && /^(before|after):(\d{1,16}):([^\n]{1,128})$/.exec(cursor);
+      if (!match || !Number.isSafeInteger(Number(match[2]))) {
+        return reject(Object.assign(new Error("Invalid history cursor"), { status: 400 }));
+      }
+      const newer = match[1] === "after";
+      sql += ` AND (createdAt, messageId) ${newer ? ">" : "<"} (?, ?)`;
+      params.push(Number(match[2]), match[3]);
+      if (newer) direction = "ASC";
+    }
+    sql += ` ORDER BY createdAt ${direction}, messageId ${direction} LIMIT ? OFFSET ?`;
     params.push(lim, off);
 
     db.all(sql, params, (err, rows) => {

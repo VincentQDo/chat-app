@@ -43,7 +43,7 @@ for (const foreignKeys of [0, 1]) {
 
 test("opening a pair concurrently creates one private room with two durable members", async (t) => {
   process.env.DB_DIR = await mkdtemp(path.join(tmpdir(), "banterbox-dm-"));
-  const { default: db, initializeDatabase, addMessage, markMessagesAsReadPrepared } = await import("../db/database.js");
+  const { default: db, initializeDatabase, getAllMessages, addMessage, markMessagesAsReadPrepared } = await import("../db/database.js");
   const { createGuestSession, revokeGuestSession } = await import("../db/guest-sessions.js");
   const { openConversation, getConversation, listConversations } = await import("../db/conversations.js");
   t.after(async () => {
@@ -65,6 +65,21 @@ test("opening a pair concurrently creates one private room with two durable memb
   const messageId = randomUUID();
   assert.ok(await addMessage({ userId: a, roomId, messageId, content: "DM" }));
   assert.deepEqual(await markMessagesAsReadPrepared([{ messageId, userId: c, status: "read" }], roomId), []);
+  // Both directions must use the ID tiebreaker even if every timestamp is identical.
+  const write = promisify(db.run.bind(db));
+  for (const id of ["page-a", "page-b", "page-c"]) {
+    await write("INSERT INTO messages(messageId, roomId, userId, content, createdAt) VALUES (?, ?, ?, ?, ?)",
+      id, roomId, a, id, 100);
+  }
+  const page = await getAllMessages(2, 0, roomId, "after:100:page-a");
+  assert.deepEqual(page.map(row => row.messageId), ["page-b", "page-c"]);
+  assert.deepEqual((await getAllMessages(2, 0, roomId, "before:100:page-c")).map(row => row.messageId), ["page-b", "page-a"]);
+  await assert.rejects(getAllMessages(1, 0, roomId, "invalid"));
+  await assert.rejects(getAllMessages(-1, 0, roomId));
+  const plan = await promisify(db.all.bind(db))(
+    "EXPLAIN QUERY PLAN SELECT messageId FROM messages WHERE roomId = ? AND (createdAt, messageId) < (?, ?) ORDER BY createdAt DESC, messageId DESC LIMIT 100",
+    roomId, 100, "page-c");
+  assert.ok(plan.some(row => row.detail.includes("idx_messages_room_cursor")));
   await revokeGuestSession(bob.token);
   assert.equal(await openConversation(c, b), null);
   assert.equal((await openConversation(a, b)).conversation.roomId, roomId);
