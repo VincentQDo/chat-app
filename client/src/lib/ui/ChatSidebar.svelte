@@ -3,7 +3,7 @@
 	import { page } from '$app/state';
 	import { getChatPreferences } from './preferences.svelte';
 
-	import type { AuthUser, Conversation } from '#lib/types';
+	import type { AuthUser, Conversation } from '#lib/types.ts';
 	type Props = {
 		user: AuthUser;
 		mock: boolean;
@@ -25,16 +25,15 @@
 	let profileButton: HTMLButtonElement;
 	let profileOpen = $state(false);
 	let links = $derived.by(() => {
-		const names = new Set(['Global Chat']);
-		const duplicates = new Set<string>();
+		const counts: Record<string, number> = Object.create(null);
+		counts['Global Chat'] = 1;
 		for (const { peer } of conversations) {
-			if (names.has(peer.displayName)) duplicates.add(peer.displayName);
-			names.add(peer.displayName);
+			counts[peer.displayName] = (counts[peer.displayName] ?? 0) + 1;
 		}
 		return conversations.map(({ roomId, peer }) => ({
 			roomId,
 			href: '/chat/dm/' + encodeURIComponent(roomId),
-			name: duplicates.has(peer.displayName) ? peer.displayName + ' · ' + peer.id.slice(0, 8) : peer.displayName,
+			name: counts[peer.displayName] > 1 ? peer.displayName + ' · ' + peer.id.slice(0, 8) : peer.displayName,
 			id: peer.id
 		}));
 	});

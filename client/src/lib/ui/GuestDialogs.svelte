@@ -45,7 +45,7 @@
 		try {
 			const res = await postJson('/api/conversations', { recipientId: recipientId.trim() }, controller.signal);
 			if (res.status === 401) {
-				await goto(resolve('/signin'), { invalidateAll: true });
+				await goto(resolve('/signin'), { refreshAll: true });
 				return;
 			}
 			if (res.status === 404) throw new Error('No guest found with that ID.');
@@ -54,7 +54,7 @@
 			const { roomId } = await res.json();
 			if (controller.signal.aborted) return;
 			create.close();
-			await goto(resolve('/chat/dm/[roomId]', { roomId }), { invalidateAll: true });
+			await goto(resolve('/chat/dm/[roomId]', { roomId }), { refreshAll: true });
 		} catch (reason) {
 			if (!controller.signal.aborted) error = reason instanceof Error && !(reason instanceof TypeError) ? reason.message : 'Could not reach the chat service. Try again.';
 		} finally {

@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { goto, invalidate, invalidateAll } from '$app/navigation';
+	import { goto, invalidate, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import type { LayoutProps } from './$types';
 	import ChatSidebar from '#lib/ui/ChatSidebar.svelte';
 	import GuestDialogs from '#lib/ui/GuestDialogs.svelte';
-	import { announceSessionChange, clearLegacyGuest, postJson } from '#lib/ui/guest-session';
+	import { announceSessionChange, clearLegacyGuest, postJson } from '#lib/ui/guest-session.ts';
 
 	let { data, children }: LayoutProps = $props();
 	let drawer = $state<HTMLDialogElement>();
@@ -54,7 +54,7 @@
 			if (!res.ok) throw new Error('Sign-out failed');
 			if (!data.mock) clearLegacyGuest();
 			announceSessionChange();
-			await goto(resolve('/signin'), { invalidateAll: true, replaceState: true });
+			await goto(resolve('/signin'), { refreshAll: true, replaceState: true });
 		} catch {
 			feedback = 'Could not sign out. Try again.';
 		} finally {
@@ -104,7 +104,7 @@
 {#if data.sessionError}
 	<main class="grid justify-items-center gap-3 p-6">
 		<p role="alert">Could not check your session.</p>
-		<button class="btn" onclick={() => invalidateAll()}>Try again</button>
+		<button class="btn" onclick={() => refreshAll()}>Try again</button>
 	</main>
 {:else if data.session}
 	<div class="bg-base-200 flex h-dvh min-h-0">
@@ -125,7 +125,7 @@
 		</main>
 	</div>
 	<dialog bind:this={drawer} class="modal modal-start" aria-label="Sidebar" onclose={() => mobileOpen = false}>
-		<div class="bg-base-200 flex h-dvh w-72 max-w-[88vw] flex-col">
+		<div class="modal-box bg-base-200 flex h-dvh w-72 max-w-[88vw] flex-col p-0">
 			<form method="dialog" class="flex justify-end p-1"><button class="btn btn-ghost btn-sm">Close sidebar</button></form>
 			{#if mobileOpen}{@render sidebar()}{/if}
 		</div>

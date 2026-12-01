@@ -1,17 +1,17 @@
 <script lang="ts">
 	import '../app.css';
 	import { onMount } from 'svelte';
-	import { invalidateAll } from '$app/navigation';
+	import { refreshAll } from '$app/navigation';
 	import type { LayoutProps } from './$types';
-	import { provideChatPreferences } from '#lib/ui/preferences.svelte';
-	import { clearLegacyGuest, readLegacyGuest, watchSessionChanges } from '#lib/ui/guest-session';
+	import { provideChatPreferences } from '#lib/ui/preferences.svelte.ts';
+	import { clearLegacyGuest, readLegacyGuest, watchSessionChanges } from '#lib/ui/guest-session.ts';
 
 	let { data, children }: LayoutProps = $props();
 	const preferences = provideChatPreferences();
 
 	onMount(() => {
 		preferences.restore();
-		return watchSessionChanges(() => void invalidateAll());
+		return watchSessionChanges(() => void refreshAll());
 	});
 
 	$effect(() => {

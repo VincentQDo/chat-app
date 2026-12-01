@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { goto, invalidateAll } from '$app/navigation';
+	import { goto, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
-	import { announceSessionChange, clearLegacyGuest, confirmSession, postJson, readLegacyGuest } from '#lib/ui/guest-session';
+	import { announceSessionChange, clearLegacyGuest, confirmSession, postJson, readLegacyGuest } from '#lib/ui/guest-session.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -13,10 +13,13 @@
 	let pending = $state(false);
 	let error = $state('');
 
-	function returnPath(): `/chat/dm/${string}` | '/chat/global' {
+	function openChat() {
 		const next = page.url.searchParams.get('next');
 		const room = next?.match(/^\/chat\/dm\/([\w-]+)$/);
-		return room ? `/chat/dm/${room[1]}` : '/chat/global';
+		const options = { replaceState: true, refreshAll: true };
+		return room
+			? goto(resolve('/chat/dm/[roomId]', { roomId: room[1] }), options)
+			: goto(resolve('/chat/global'), options);
 	}
 
 	async function checkSession(signal?: AbortSignal) {
@@ -24,11 +27,11 @@
 		failed = false;
 		try {
 			if (data.sessionError) {
-				await invalidateAll();
+				await refreshAll();
 				if (data.sessionError) throw new Error('Session lookup failed');
 			}
 			if (data.session) {
-				await goto(resolve(returnPath()), { replaceState: true });
+				await openChat();
 				return;
 			}
 			const legacy = data.mock ? null : readLegacyGuest();
@@ -44,7 +47,7 @@
 			await confirmSession(user.id, signal);
 			clearLegacyGuest(token);
 			announceSessionChange();
-			await goto(resolve(returnPath()), { invalidateAll: true, replaceState: true });
+			await openChat();
 		} catch {
 			if (!signal?.aborted) failed = true;
 		} finally {
@@ -75,7 +78,7 @@
 			const { user } = await response.json();
 			await confirmSession(user.id);
 			announceSessionChange();
-			await goto(resolve(returnPath()), { invalidateAll: true, replaceState: true });
+			await openChat();
 		} catch (reason) {
 			error = reason instanceof Error && !(reason instanceof TypeError) ? reason.message : 'Could not reach the chat service. Try again.';
 		} finally {
