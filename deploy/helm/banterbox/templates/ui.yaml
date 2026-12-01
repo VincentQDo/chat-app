@@ -30,16 +30,19 @@ spec:
             {{- include "banterbox.containerSecurityContext" . | nindent 12 }}
           image: {{ include "banterbox.image" .Values.ui.image | quote }}
           env:
-            - name: PUBLIC_API_URL
-              {{- if .Values.ui.publicApiUrl }}
-              value: {{ .Values.ui.publicApiUrl | quote }}
-              {{- else if .Values.api.ingress.enabled }}
-              value: {{ printf "https://%s" (required "Set api.ingress.host" .Values.api.ingress.host) | quote }}
-              {{- else }}
-              {{- fail "Set ui.publicApiUrl when the API ingress is disabled" }}
-              {{- end }}
-            - name: HOSTNAME
-              value: "0.0.0.0"
+            - name: CHAT_API_URL
+              value: {{ printf "http://%s-api:8080" .Release.Name | quote }}
+            - name: CHAT_MODE
+              value: "live"
+            - name: THEME_SWITCHER_ENABLED
+              value: {{ .Values.ui.themeSwitcherEnabled | quote }}
+            {{- if .Values.ui.origin }}
+            - name: ORIGIN
+              value: {{ .Values.ui.origin | quote }}
+            {{- else if .Values.ui.ingress.enabled }}
+            - name: ORIGIN
+              value: {{ printf "https://%s" (required "Set ui.ingress.host" .Values.ui.ingress.host) | quote }}
+            {{- end }}
           ports:
             - name: http
               containerPort: 3000

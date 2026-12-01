@@ -49,12 +49,19 @@ if helm template banterbox "$chart" -f "$common" --set api.replicas=2 > "$scratc
 fi
 grep -q replicas "$scratch/replicas.log"
 
-helm template banterbox "$chart" -f "$common" --set database.persistence.storageClass=null --set-string ui.publicApiUrl= > "$scratch/default.yaml"
+helm template banterbox "$chart" -f "$common" --set database.persistence.storageClass=null --set-string ui.origin= > "$scratch/default.yaml"
 if grep -q 'storageClassName:' "$scratch/default.yaml"; then
   echo "Expected Kubernetes to select the default storage class" >&2
   exit 1
 fi
-grep -Fq 'value: "https://api.example.test"' "$scratch/default.yaml"
+grep -Fq 'value: "https://chat.example.test"' "$scratch/default.yaml"
+grep -Fq 'value: "http://banterbox-api:8080"' "$scratch/ui.yaml"
+grep -Fq 'value: "http://127.0.0.1:3320"' "$scratch/ui.yaml"
+
+helm template banterbox "$chart" -f "$common" --set api.ingress.enabled=false \
+  --set ui.themeSwitcherEnabled=false --show-only templates/ui.yaml > "$scratch/private-api.yaml"
+grep -Fq 'value: "http://banterbox-api:8080"' "$scratch/private-api.yaml"
+grep -A1 'name: THEME_SWITCHER_ENABLED' "$scratch/private-api.yaml" | grep -Fq 'value: "false"'
 
 if helm template banterbox "$chart" -f "$common" --set-string ui.enabled=false > "$scratch/enabled.log" 2>&1; then
   echo "Expected a string UI toggle to fail validation" >&2

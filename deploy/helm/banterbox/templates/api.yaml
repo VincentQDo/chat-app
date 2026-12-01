@@ -3,9 +3,6 @@
 {{- $provider := .Values.api.auth.provider -}}
 {{- if gt (int .Values.api.replicas) 0 -}}
   {{- $provider = required "Set api.auth.provider to an installed production provider" $provider -}}
-  {{- if not .Values.api.clientOrigins -}}
-    {{- fail "Set api.clientOrigins to the public UI origins for a running API" -}}
-  {{- end -}}
   {{- if eq $provider "stub" -}}
     {{- fail "The loopback auth stub cannot serve a production Helm deployment" -}}
   {{- end -}}

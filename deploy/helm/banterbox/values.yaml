@@ -38,8 +38,9 @@ database:
       memory: 128Mi
 
 ui:
-  # Defaults to the HTTPS API ingress host when enabled.
-  publicApiUrl: ""
+  # Browser-facing origin of adapter-node. Defaults to the HTTPS UI ingress host.
+  origin: ""
+  themeSwitcherEnabled: true
   enabled: true
   image:
     repository: ""

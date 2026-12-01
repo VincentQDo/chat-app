@@ -27,8 +27,24 @@ jobs:
       - run: npm run setup
       - run: npm run check
       - run: npm test
+      - name: Verify the production client has no server modules or private endpoint
+        run: node tests/check-client-boundary.mjs
+      - name: Build the external UI for Vercel
+        env:
+          VERCEL: "1"
+        run: |
+          npm --prefix client run build
+          test -s client/.vercel/output/config.json
       - run: npx playwright install --with-deps chromium --only-shell
       - run: npm run test:browser
+      - name: Verify frontend-only mock mode
+        env:
+          TEST_MOCK: "1"
+        run: npm run test:browser
+      - name: Verify host-managed theme settings
+        env:
+          THEME_SWITCHER_ENABLED: "false"
+        run: npm run test:browser -- --grep 'theme preference'
 
   deployment:
     runs-on: ubuntu-latest
@@ -82,6 +98,7 @@ jobs:
           kubectl -n banterbox-ci get pods,pvc || true
           kubectl -n banterbox-ci get events --sort-by=.lastTimestamp || true
           kubectl -n banterbox-ci logs deployment/banterbox-db || true
+          kubectl -n banterbox-ci logs deployment/banterbox-api || true
           kubectl -n banterbox-ci logs deployment/banterbox-ui || true
 
   publish:
