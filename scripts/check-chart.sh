@@ -57,4 +57,10 @@ if grep -q 'storageClassName:' "$scratch/default.yaml"; then
 fi
 grep -Fq 'value: "https://api.example.test"' "$scratch/default.yaml"
 
+if helm template banterbox "$chart" -f "$common" --set-string ui.enabled=false > "$scratch/enabled.log" 2>&1; then
+  echo "Expected a string UI toggle to fail validation" >&2
+  exit 1
+fi
+grep -q enabled "$scratch/enabled.log"
+
 echo "Verified both profiles, matching backend manifests, and the production auth guard."

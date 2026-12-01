@@ -22,7 +22,7 @@ Use a Linux machine or VM running K3s, or an existing Kubernetes cluster. K3s in
 
 The [GitHub Actions workflow](../.github/workflows/check.yml) runs the app checks and container and chart tests. Successful runs on `main`, `v*` tags, or manual dispatch publish Linux amd64 and arm64 images to GHCR. Each image gets a commit tag and, when applicable, a release tag. Copy the registry path and SHA-256 digest from the publish job summaries into machine values. Use the same set of backend digests when switching UI profiles.
 
-The self-hosted UI reads its public API URL when serving a page. Helm derives it from the API ingress hostname. Set `ui.publicApiUrl` for another endpoint. The same UI image digest works across machines. The chart uses the cluster's default StorageClass unless machine values select one.
+The self-hosted UI reads its public API URL when serving a page. Helm derives it from the API ingress hostname. Set `ui.publicApiUrl` for another endpoint. The same UI image digest works across machines. The chart uses the cluster's default StorageClass and IngressClass unless machine values select them. All three images run as UID and GID 1000 with the restricted Pod Security settings.
 
 ## 3. Configure the release
 
@@ -79,6 +79,7 @@ Run the backup from a machine outside the Kubernetes host. It uses SQLite's onli
 
 ```bash
 set -e
+umask 077
 backup="banterbox-$(date -u +%Y%m%dT%H%M%SZ).db"
 remote="/tmp/$backup"
 kubectl -n banterbox exec deployment/banterbox-db -- node --input-type=module -e '
@@ -91,39 +92,26 @@ mv -- "$backup.part" "$backup"
 kubectl -n banterbox exec deployment/banterbox-db -- rm -- "$remote"
 ```
 
-To restore, allow for downtime. Take a fresh backup first if the current data is accessible. Scale the database Deployment to zero and wait for its pod to exit. Run a temporary pod with the deployed database image and the existing claim mounted at `/data`. Give it the same volume group and registry pull Secret if needed. Use the following sequence from an administrative shell. Set `snapshot` to a verified backup file first.
+To restore, allow for downtime. Take a fresh backup first if the current data is accessible. Scale the database Deployment to zero and wait for its pod to exit. Run a temporary pod with the deployed database image and the existing claim mounted at `/data`. The following shell commands use `jq` to copy the image, volume, security settings, and registry pull Secrets from the installed Deployment. Set `snapshot` to a verified backup file first.
 
 ```bash
 set -e
 snapshot=/path/to/banterbox-backup.db
 test -r "$snapshot"
-image=$(kubectl -n banterbox get deployment banterbox-db -o jsonpath='{.spec.template.spec.containers[0].image}')
-claim=$(kubectl -n banterbox get deployment banterbox-db -o jsonpath='{.spec.template.spec.volumes[0].persistentVolumeClaim.claimName}')
 kubectl -n banterbox scale deployment/banterbox-db --replicas=0
 kubectl -n banterbox wait --for=delete pod --selector=app.kubernetes.io/instance=banterbox,app.kubernetes.io/component=database --timeout=120s
 
-kubectl -n banterbox create -f - <<YAML
-apiVersion: v1
-kind: Pod
-metadata:
-  name: banterbox-restore
-spec:
-  restartPolicy: Never
-  securityContext:
-    fsGroup: 1000
-  containers:
-    - name: restore
-      image: ${image}
-      imagePullPolicy: IfNotPresent
-      command: ["node", "-e", "setInterval(() => {}, 1000)"]
-      volumeMounts:
-        - name: data
-          mountPath: /data
-  volumes:
-    - name: data
-      persistentVolumeClaim:
-        claimName: ${claim}
-YAML
+kubectl -n banterbox get deployment banterbox-db -o json | jq '{
+  apiVersion: "v1",
+  kind: "Pod",
+  metadata: {name: "banterbox-restore"},
+  spec: (.spec.template.spec
+    | .restartPolicy = "Never"
+    | .containers = [.containers[] | select(.name == "database")
+      | del(.startupProbe, .readinessProbe, .livenessProbe, .ports, .env)
+      | .name = "restore"
+      | .command = ["node", "-e", "setInterval(() => {}, 1000)"]])
+}' | kubectl -n banterbox create -f -
 kubectl -n banterbox wait --for=condition=Ready pod/banterbox-restore --timeout=120s
 kubectl -n banterbox exec -i pod/banterbox-restore -- node --input-type=module -e '
   import assert from "node:assert/strict";
