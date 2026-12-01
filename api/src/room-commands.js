@@ -86,7 +86,7 @@ export function roomCommands(io, databaseRequest) {
           if (!response.ok) throw new Error("Could not save the message");
           const message = await response.json();
           const result = { roomId, error: null, message };
-          socket.to(chatChannel(roomId)).emit("message", result);
+          socket.to(chatChannel(roomId)).emit("message", { ...result, message: { ...message, statuses: [] } });
           socket.emit("delivered", {
             roomId,
             success: { statuses: message.statuses.map(status => ({ ...status, messageId: message.messageId })) },
