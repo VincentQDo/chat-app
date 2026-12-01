@@ -8,3 +8,7 @@ SvelteKit renders the sign-in page, chat sidebar and first page of messages on t
 - Set `CHAT_API_URL` to the API URL reachable from the server. The production build uses adapter-node by default and adapter-vercel in a Vercel build. Set `ORIGIN` to the public UI origin when running adapter-node behind a proxy.
 
 Run `npm run check`, `npm test`, and `npm run test:browser` from the repository root. Run `npm run build` from this directory to produce the Node server. See the [local setup guide](../README.md#local-development) and [deployment runbook](../deploy/README.md).
+
+Room history loads 100 messages at a time. Load earlier or newer pages to move through the conversation while keeping at most 200 saved messages in the transcript. Read receipts require a visible message in an active tab and an enabled guest preference. Turning them off preserves previously shared receipts.
+
+The room count tracks distinct guests with the room open. A private conversation also lists its other participant when offline. Presence uses the chart’s single chat API replica and a three-second disconnect grace period. Restarting that API reconciles persisted online flags before it accepts sessions.

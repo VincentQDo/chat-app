@@ -23,7 +23,9 @@
   </div>
   <header class={`flex min-w-0 flex-wrap items-baseline gap-x-2 ${compact ? '' : 'chat-header mb-1'}`}>
     <span class="break-all text-sm font-semibold">{name}{mine ? ' (You)' : ''}</span>
-    {#if online}<span class="status status-success" aria-label="Online" role="img"></span>{/if}
+    {#if online !== undefined}
+      <span class="status" class:status-success={online} aria-label={online ? 'Online' : 'Away'} title={online ? 'Online' : 'Away'} role="img"></span>
+    {/if}
     <time class="text-xs text-base-content/70" datetime={new Date(message.createdAt).toISOString()}>{clock.format(message.createdAt)}</time>
     {#if compact && mine}<span class="text-xs text-base-content/70">{pending ? 'Sending…' : deliveryLabel(message)}</span>{/if}
   </header>

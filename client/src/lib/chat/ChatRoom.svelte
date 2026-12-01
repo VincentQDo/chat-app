@@ -122,7 +122,7 @@
     <div bind:this={transcript} class="mx-auto w-full max-w-4xl">
       {#if room.earlier}<button class="btn btn-sm" disabled={room.paging} onclick={() => loadPage('before')}>Load earlier</button>{/if}
       {#each room.messages as message (message.messageId)}
-        <div data-id={message.messageId} {@attach observeRow}><MessageRow {message} online={online.has(message.userId)} user={room.options.user} compact={preferences.compact} {clock} /></div>
+        <div data-id={message.messageId} {@attach observeRow}><MessageRow {message} online={options.mock || !room.ready ? undefined : online.has(message.userId)} user={room.options.user} compact={preferences.compact} {clock} /></div>
       {/each}
       {#if room.newer}<button class="btn btn-sm" disabled={room.paging} onclick={() => loadPage('after')}>Load newer</button>{/if}
       {#if room.pending}
@@ -138,7 +138,10 @@
     <div class="mx-auto w-full max-w-4xl">
       {#if !options.mock}
         <label class="label text-xs"><input class="checkbox checkbox-xs" type="checkbox" checked={room.receiptsEnabled === true}
-          disabled={!room.ready || room.receiptsEnabled === null} onchange={e => room.preference(e.currentTarget.checked)} /> Send read receipts</label>
+          disabled={!room.ready || room.preferencePending || room.receiptsEnabled === null} onchange={e => room.preference(e.currentTarget.checked)} /> Send read receipts</label>
+        {#if room.ready && room.receiptsEnabled === null && !room.preferencePending}
+          <button class="link text-xs" onclick={() => room.preference()}>Retry receipt settings</button>
+        {/if}
       {/if}
       {#if room.historyError}
         <p role="status" class="mb-2 text-sm">Message history is unavailable.
