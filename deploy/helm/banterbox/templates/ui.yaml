@@ -25,6 +25,14 @@ spec:
         - name: ui
           image: {{ include "banterbox.image" .Values.ui.image | quote }}
           env:
+            - name: PUBLIC_API_URL
+              {{- if .Values.ui.publicApiUrl }}
+              value: {{ .Values.ui.publicApiUrl | quote }}
+              {{- else if .Values.api.ingress.enabled }}
+              value: {{ printf "https://%s" (required "Set api.ingress.host" .Values.api.ingress.host) | quote }}
+              {{- else }}
+              {{- fail "Set ui.publicApiUrl when the API ingress is disabled" }}
+              {{- end }}
             - name: HOSTNAME
               value: "0.0.0.0"
           ports:

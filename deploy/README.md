@@ -22,11 +22,11 @@ Use a Linux machine or VM running K3s, or an existing Kubernetes cluster. K3s in
 
 The [GitHub Actions workflow](../.github/workflows/check.yml) runs the app checks and container and chart tests. Successful runs on `main`, `v*` tags, or manual dispatch publish Linux amd64 and arm64 images to GHCR. Each image gets a commit tag and, when applicable, a release tag. Copy the registry path and SHA-256 digest from the publish job summaries into machine values. Use the same set of backend digests when switching UI profiles.
 
-Before publishing the UI image, set the GitHub Actions repository variable `PUBLIC_API_URL` to the canonical public HTTPS address of the API, such as `https://api.example.com`. The API and database images can publish without that variable. The UI image includes the API URL in the browser bundle, so changing that URL requires rebuilding the image. For a different registry, build from the same Dockerfiles, pass `--build-arg NEXT_PUBLIC_API_URL=https://api.example.com` to the client build, and set the image repositories in the chart values. [Next.js build-time environment variables](https://nextjs.org/docs/14/app/building-your-application/configuring/environment-variables#bundling-environment-variables-for-the-browser)
+The self-hosted UI reads its public API URL when serving a page. Helm derives it from the API ingress hostname. Set `ui.publicApiUrl` for another endpoint. The same UI image digest works across machines. The chart uses the cluster's default StorageClass unless machine values select one.
 
 ## 3. Configure the release
 
-**Live API prerequisite.** Add a production implementation to the [auth provider factory](../api/src/auth/provider.js), publish an API image that includes it, and set `api.auth.provider` to its name. The chart rejects the loopback stub for a running API. If the provider needs credentials, create a separate Kubernetes Secret and set `api.auth.existingSecret` to its name.
+**Live posting requires a follow-up application change.** Add a production implementation to the [auth provider factory](../api/src/auth/provider.js), publish an API image that includes it, and set `api.auth.provider` to its name. The chart rejects the loopback stub for a running API. If the provider needs credentials, create a separate Kubernetes Secret and set `api.auth.existingSecret` to its name.
 
 From the repository root, copy the machine values template, then provision the namespace and shared API key once:
 

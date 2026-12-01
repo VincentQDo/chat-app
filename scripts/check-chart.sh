@@ -44,4 +44,17 @@ if helm template banterbox "$chart" -f "$common" -f "$external_ui" \
 fi
 grep -Eq 'loopback auth stub cannot serve a production Helm deployment' "$scratch/stub.log"
 
+if helm template banterbox "$chart" -f "$common" --set api.replicas=2 > "$scratch/replicas.log" 2>&1; then
+  echo "Expected the chart to reject multiple API replicas" >&2
+  exit 1
+fi
+grep -q replicas "$scratch/replicas.log"
+
+helm template banterbox "$chart" -f "$common" --set database.persistence.storageClass=null > "$scratch/default.yaml"
+if grep -q 'storageClassName:' "$scratch/default.yaml"; then
+  echo "Expected Kubernetes to select the default storage class" >&2
+  exit 1
+fi
+grep -Fq 'value: "https://api.example.test"' "$scratch/default.yaml"
+
 echo "Verified both profiles, matching backend manifests, and the production auth guard."

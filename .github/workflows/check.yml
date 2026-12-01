@@ -42,7 +42,7 @@ jobs:
         run: |
           docker build -t local/banterbox-api:ci ./api
           docker build -t local/banterbox-database:ci ./database
-          docker build --build-arg NEXT_PUBLIC_API_URL=https://api.example.test -t local/banterbox-ui:ci ./client
+          docker build -t local/banterbox-ui:ci ./client
       - name: Check packaged API auth guard
         run: |
           if output=$(docker run --rm -e AUTH_PROVIDER=stub local/banterbox-api:ci 2>&1); then
@@ -88,33 +88,16 @@ jobs:
         id: settings
         env:
           COMPONENT: ${{ matrix.component }}
-          PUBLIC_API_URL: ${{ vars.PUBLIC_API_URL }}
-        run: |
-          if [[ "$COMPONENT" == ui && -z "$PUBLIC_API_URL" ]]; then
-            echo "::notice::Set repository variable PUBLIC_API_URL to publish a self-hosted UI image."
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [[ "$COMPONENT" == ui && "$PUBLIC_API_URL" != https://* ]]; then
-            echo "::error::PUBLIC_API_URL must be the public HTTPS address of the API."
-            exit 1
-          fi
-          echo "enabled=true" >> "$GITHUB_OUTPUT"
-          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}-$COMPONENT" >> "$GITHUB_OUTPUT"
-      - if: steps.settings.outputs.enabled == 'true'
-        uses: actions/checkout@v4
-      - if: steps.settings.outputs.enabled == 'true'
-        uses: docker/setup-qemu-action@v3
-      - if: steps.settings.outputs.enabled == 'true'
-        uses: docker/setup-buildx-action@v3
-      - if: steps.settings.outputs.enabled == 'true'
-        uses: docker/login-action@v3
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}-$COMPONENT" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - if: steps.settings.outputs.enabled == 'true'
-        id: metadata
+      - id: metadata
         uses: docker/metadata-action@v5
         with:
           images: ${{ steps.settings.outputs.image }}
@@ -122,8 +105,7 @@ jobs:
           tags: |
             type=raw,value=sha-${{ github.sha }}
             type=ref,event=tag
-      - if: steps.settings.outputs.enabled == 'true'
-        id: image
+      - id: image
         uses: docker/build-push-action@v6
         with:
           context: ${{ matrix.context }}
@@ -131,9 +113,7 @@ jobs:
           push: true
           tags: ${{ steps.metadata.outputs.tags }}
           labels: ${{ steps.metadata.outputs.labels }}
-          build-args: ${{ matrix.component == 'ui' && format('NEXT_PUBLIC_API_URL={0}', vars.PUBLIC_API_URL) || '' }}
       - name: Record the Helm image reference
-        if: steps.settings.outputs.enabled == 'true'
         env:
           IMAGE: ${{ steps.settings.outputs.image }}
           DIGEST: ${{ steps.image.outputs.digest }}

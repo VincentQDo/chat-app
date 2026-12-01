@@ -5,9 +5,7 @@ COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
 
-ARG NEXT_PUBLIC_API_URL
-ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL} \
-    NEXT_PUBLIC_CLIENT_MODE=live \
+ENV NEXT_PUBLIC_CLIENT_MODE=live \
     NEXT_OUTPUT=standalone \
     NEXT_TELEMETRY_DISABLED=1
 RUN npm run build

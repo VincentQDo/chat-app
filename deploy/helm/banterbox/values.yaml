@@ -30,7 +30,7 @@ database:
     digest: ""
   persistence:
     existingClaim: ""
-    storageClass: local-path
+    storageClass: null
     size: 5Gi
   resources:
     requests:
@@ -38,6 +38,8 @@ database:
       memory: 128Mi
 
 ui:
+  # Defaults to the HTTPS API ingress host when enabled.
+  publicApiUrl: ""
   enabled: true
   image:
     repository: ""

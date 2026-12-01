@@ -31,7 +31,7 @@ export default function config(phase) {
       throw new Error("Production builds require NEXT_PUBLIC_CLIENT_MODE=live.");
     }
     const apiUrl = URL.parse(process.env.NEXT_PUBLIC_API_URL ?? "");
-    if (!apiUrl || !["http:", "https:"].includes(apiUrl.protocol)) {
+    if (process.env.NEXT_OUTPUT !== "standalone" && (!apiUrl || !["http:", "https:"].includes(apiUrl.protocol))) {
       throw new Error("Set NEXT_PUBLIC_API_URL to the chat API URL before building.");
     }
   }
