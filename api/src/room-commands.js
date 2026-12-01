@@ -1,3 +1,4 @@
+import { deliverReads } from "./receipt-delivery.js";
 import { randomUUID } from "node:crypto";
 
 export const chatChannel = (roomId) => `chat:${roomId}`;
@@ -49,6 +50,7 @@ export function roomCommands(io, databaseRequest) {
           stopTyping(roomId);
           return;
         case "receipt-preference": {
+          if (data.enabled !== undefined && typeof data.enabled !== "boolean") throw new RoomCommandError(400, "Expected a boolean preference.");
           const response = await databaseRequest("/guest-sessions/receipt-preference", {
             method: "POST", body: { userId: user.id, enabled: data.enabled }
           });
@@ -65,8 +67,7 @@ export function roomCommands(io, databaseRequest) {
           if (!statuses.length) return;
           const response = await databaseRequest("/messages/status", { method: "PATCH", body: { statuses, roomId } });
           if (!response.ok) throw new Error("Could not save receipts");
-          const saved = (await response.json()).map(receipt => ({ ...receipt, displayName: user.displayName }));
-          if (saved.length) io.to(chatChannel(roomId)).emit("read", { roomId, success: { statuses: saved } });
+          const saved = deliverReads(io, roomId, user, await response.json());
           return { statuses: saved };
         }
         case "message": {

@@ -1,5 +1,6 @@
 import { historyQuery } from "./history.js";
 import express from "express";
+import { retryPresence } from "./presence-sync.js";
 import { createPresence } from "./presence.js";
 import cors from "cors";
 import { createServer } from "node:http";
@@ -56,7 +57,7 @@ app.use("/conversations", requireSession(provider), conversationsRouter(database
 }));
 
 app.get("/globalmessages", requireSession(provider), asyncHandler(async (req, res) => {
-  const query = historyQuery(req.query, { roomId: "global" });
+  const query = historyQuery(req.query, { roomId: "global", userId: res.locals.session.user.id });
   const response = await databaseRequest("/messages?" + query);
   if (response.status === 400) return res.sendStatus(400);
   if (!response.ok) throw new Error("Failed to fetch history");
@@ -188,9 +189,6 @@ io.on("connection", (socket) => {
 
 // Reconcile the previous process's sockets before accepting connections.
 if (process.env.AUTH_PROVIDER === "guest") {
-  while (true) {
-    try { await writePresence({ reset: true }); break; }
-    catch { await new Promise(resolve => setTimeout(resolve, 1000)); }
-  }
+  await retryPresence(() => writePresence({ reset: true }));
 }
 server.listen(port, host, () => console.log(`Listening on http://${host}:${port}`));

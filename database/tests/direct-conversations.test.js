@@ -75,6 +75,7 @@ test("opening a pair concurrently creates one private room with two durable memb
   assert.deepEqual(page.map(row => row.messageId), ["page-b", "page-c"]);
   assert.deepEqual((await getAllMessages(2, 0, roomId, "before:100:page-c")).map(row => row.messageId), ["page-b", "page-a"]);
   await assert.rejects(getAllMessages(1, 0, roomId, "invalid"));
+  await assert.rejects(getAllMessages("1e2", 0, roomId));
   await assert.rejects(getAllMessages(-1, 0, roomId));
   const plan = await promisify(db.all.bind(db))(
     "EXPLAIN QUERY PLAN SELECT messageId FROM messages WHERE roomId = ? AND (createdAt, messageId) < (?, ?) ORDER BY createdAt DESC, messageId DESC LIMIT 100",

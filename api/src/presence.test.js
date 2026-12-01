@@ -20,3 +20,18 @@ test("only the final disconnect goes offline and a reconnect cancels the grace p
   assert.equal(presence.online(guest.id), false);
   assert.deepEqual(transitions, [true, false]);
 });
+
+test("a reconnect supersedes an offline write awaiting retry", async () => {
+  const published = [];
+  let failed;
+  const failure = new Promise(resolve => { failed = resolve; });
+  const presence = createPresence(async (_, online) => {
+    if (!online) { failed(); throw new Error("temporary outage"); }
+  }, async (_, online) => published.push(online), 1, 5);
+  const user = { id: "guest" };
+  presence.connect(user)();
+  await failure;
+  presence.connect(user);
+  await wait(30);
+  assert.deepEqual(published, [true, true]);
+});
