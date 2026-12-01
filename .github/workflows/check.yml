@@ -27,6 +27,8 @@ jobs:
       - run: npm run setup
       - run: npm run check
       - run: npm test
+      - name: Verify the production client has no server modules or private endpoint
+        run: node tests/check-client-boundary.mjs
       - name: Build the external UI for Vercel
         env:
           VERCEL: "1"
@@ -35,6 +37,10 @@ jobs:
           test -s client/.vercel/output/config.json
       - run: npx playwright install --with-deps chromium --only-shell
       - run: npm run test:browser
+      - name: Verify host-managed theme settings
+        env:
+          THEME_SWITCHER_ENABLED: "false"
+        run: npm run test:browser -- --grep 'theme preference'
 
   deployment:
     runs-on: ubuntu-latest
