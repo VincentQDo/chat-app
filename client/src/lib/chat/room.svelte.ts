@@ -18,6 +18,7 @@ type Command =
 
 export class Room {
   messages = $state.raw<Message[]>([]);
+  members = $state.raw<Array<AuthUser & { online: boolean; present: boolean }>>([]);
   typing = $state.raw<TypingUser[]>([]);
   ready = $state(false);
   pending = $state.raw<Message | null>(null);
@@ -36,11 +37,13 @@ export class Room {
   #source?: EventSource;
   #historyRequest?: AbortController;
   #streamId?: string;
+  #incomingVersion = 0;
   #focused = false;
   #reading = false;
   // Membership is consumed only by the asynchronous read command.
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
   #visible = new Set<string>();
+  preferencePending = $state(false);
   receiptsEnabled = $state<boolean | null>(null);
 
   visibility(id: string, visible: boolean) {
@@ -50,12 +53,16 @@ export class Room {
   }
 
   async preference(enabled?: boolean) {
+    if (this.preferencePending) return;
+    this.preferencePending = true;
     try {
       const response = await this.#command({ type: 'receipt-preference', enabled });
       this.receiptsEnabled = (await response.json()).enabled;
       void this.#markRead();
     } catch {
-      this.sendError = 'Could not load receipt settings.';
+      this.receiptsEnabled = null;
+    } finally {
+      this.preferencePending = false;
     }
   }
 
@@ -91,7 +98,9 @@ export class Room {
     };
 
     source.addEventListener('ready', event => {
-      this.#streamId = JSON.parse(event.data).streamId;
+      const { streamId, members } = JSON.parse(event.data);
+      this.#streamId = streamId;
+      this.members = members;
       this.ready = true;
       this.connectionError = '';
       this.#retryDelay = 1000;
@@ -102,9 +111,24 @@ export class Room {
       refreshList();
       void this.refreshHistory();
     });
+    source.addEventListener('room:joined', event => {
+      const member = JSON.parse(event.data);
+      this.members = [...this.members.filter(user => user.id !== member.id), member];
+    });
+    source.addEventListener('room:left', event => {
+      const { id } = JSON.parse(event.data);
+      this.members = this.options.roomId === 'global'
+        ? this.members.filter(user => user.id !== id)
+        : this.members.map(user => user.id === id ? { ...user, present: false } : user);
+    });
+    source.addEventListener('presence', event => {
+      const { id, online } = JSON.parse(event.data);
+      this.members = this.members.map(user => user.id === id ? { ...user, online } : user);
+    });
     source.addEventListener('message', event => {
       const { message } = JSON.parse(event.data) as { message?: Message };
       if (!message || message.roomId !== this.options.roomId) return;
+      this.#incomingVersion++;
       const unseen = !this.messages.some(item => item.messageId === message.messageId);
       if (!this.newer) this.#receive([message]);
       if (!unseen || message.userId === this.options.user.id) return;
@@ -186,11 +210,14 @@ export class Room {
   async page(direction: 'before' | 'after') {
     const edge = direction === 'before' ? this.messages.at(0) : this.messages.at(-1);
     if (!edge || this.paging) return;
+    const version = this.#incomingVersion;
     this.paging = true;
     this.#historyRequest?.abort();
     try {
       const query = "cursor=" + encodeURIComponent(`${direction}:${edge.createdAt}:${edge.messageId}`);
-      const response = await fetch(this.#path + '/messages?' + query, { signal: this.#lifetime.signal });
+      const response = await fetch(this.#path + '/messages?' + query, {
+        signal: AbortSignal.any([this.#lifetime.signal, AbortSignal.timeout(15000)])
+      });
       if (!response.ok) throw new Error('History unavailable');
       const rows: Message[] = await response.json();
       if (direction === 'before') {
@@ -201,7 +228,8 @@ export class Room {
       } else {
         this.earlier ||= this.messages.length + rows.length > 200;
         this.#receive(rows);
-        this.newer = rows.length === 100;
+        // A live event can arrive after the database selects the last page.
+        this.newer = rows.length === 100 || version !== this.#incomingVersion;
       }
       this.historyError = false;
     } catch {
@@ -331,6 +359,7 @@ export class Room {
       } else {
         const response = await this.#command({ type: 'message', content });
         const { message } = await response.json();
+        this.#incomingVersion++;
         if (!this.newer) this.#receive([message]);
       }
       if (this.draft === draft) this.draft = '';

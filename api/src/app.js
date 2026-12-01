@@ -1,3 +1,4 @@
+import { rosterId, rosterSnapshot, withAuthorPresence } from "./roster.js";
 import { historyQuery } from "./history.js";
 import express from "express";
 import { retryPresence } from "./presence-sync.js";
@@ -8,7 +9,7 @@ import { chatChannel, roomCommands, RoomCommandError } from "./room-commands.js"
 import { Server } from "socket.io";
 import { createAuthProvider } from "./auth/provider.js";
 import { asyncHandler, authRouter, bearerToken, requireSession } from "./auth/http.js";
-import { canJoinRoom, conversationsRouter } from "./conversations.js";
+import { roomAccess, conversationsRouter } from "./conversations.js";
 import { socketSessions } from "./auth/socket.js";
 
 const host = process.env.HOST || "127.0.0.1";
@@ -61,7 +62,7 @@ app.get("/globalmessages", requireSession(provider), asyncHandler(async (req, re
   const response = await databaseRequest("/messages?" + query);
   if (response.status === 400) return res.sendStatus(400);
   if (!response.ok) throw new Error("Failed to fetch history");
-  const messages = await response.json();
+  const messages = (await response.json()).map(withAuthorPresence);
   res.json(String(req.query.cursor).startsWith("after:") ? messages : messages.reverse());
 }));
 
@@ -99,7 +100,7 @@ const presence = createPresence((id, online) => writePresence({ id, online }), a
   const response = await databaseRequest("/conversations?" + new URLSearchParams({ userId: user.id }));
   if (!response.ok) throw new Error("Could not load presence recipients");
   for (const { roomId } of await response.json()) {
-    io.to(chatChannel(roomId)).emit("presence", { id: user.id, online });
+    io.to(chatChannel(roomId)).emit("presence", { id: rosterId(roomId, user.id), online });
   }
 });
 
@@ -117,16 +118,33 @@ io.on("connection", (socket) => {
 
   broadcastPresence("userConnected");
 
+  function announceDeparture(channel) {
+    const others = io.sockets.adapter.rooms.get(channel) ?? [];
+    for (const socketId of others) {
+      if (socketId !== socket.id && io.sockets.sockets.get(socketId)?.data.session.user.id === user.id) return;
+    }
+    socket.to(channel).emit("room:left", { id: rosterId(channel.slice("chat:".length), user.id) });
+  }
+  socket.on("disconnecting", () => {
+    for (const channel of socket.rooms) if (channel.startsWith("chat:")) announceDeparture(channel);
+  });
+
   socket.on("join:room", async (data, ack) => {
     const roomId = requestedRoom(data);
     const reply = typeof ack === "function" ? ack : () => {};
     if (!roomId) return reply({ error: "Invalid chat room" });
     try {
-      if (!await canJoinRoom(databaseRequest, roomId, user.id)) {
-        return reply({ error: "Chat room unavailable" });
-      }
-      await socket.join(chatChannel(roomId));
-      reply({ error: null });
+      const access = await roomAccess(databaseRequest, roomId, user.id);
+      if (!access) return reply({ error: "Chat room unavailable" });
+      if (!socket.connected) return;
+      const channel = chatChannel(roomId);
+      await socket.join(channel);
+      const participants = access.peer ? [user, access.peer] : null;
+      const members = rosterSnapshot(io, channel, roomId, participants, presence);
+      reply({ error: null, members });
+      socket.to(channel).emit("room:joined", {
+        id: rosterId(roomId, user.id), displayName: user.displayName, online: true, present: true
+      });
     } catch {
       reply({ error: "Could not join the chat" });
     }
@@ -136,6 +154,7 @@ io.on("connection", (socket) => {
     const roomId = requestedRoom(data);
     if (!roomId) return;
     commands.stopTyping(roomId);
+    if (socket.rooms.has(chatChannel(roomId))) announceDeparture(chatChannel(roomId));
     socket.leave(chatChannel(roomId));
   });
 

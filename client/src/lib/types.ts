@@ -1,6 +1,7 @@
 export interface Message {
   messageId: string;
   userId: string;
+  authorPresenceId?: string;
   authorDisplayName?: string | null;
   content: string;
   contentType?: string;
