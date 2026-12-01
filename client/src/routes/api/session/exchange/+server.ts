@@ -1,5 +1,5 @@
 import type { RequestHandler } from './$types';
-import { backend, mockMode, privateJson, readMutation, relay, saveSession } from '#lib/server/backend.server';
+import { backend, mockMode, privateJson, publicSession, readMutation, relay, saveSession } from '#lib/server/backend.server';
 
 export const POST: RequestHandler = async (event) => {
   const { token } = await readMutation(event);
@@ -8,7 +8,7 @@ export const POST: RequestHandler = async (event) => {
   }
   const response = await backend(event, '/auth/session', {}, token);
   if (!response.ok) return relay(response);
-  const { user, expiresAt } = await response.json();
-  saveSession(event, token, expiresAt);
-  return privateJson({ user, expiresAt });
+  const session = publicSession(await response.json());
+  saveSession(event, token, session.expiresAt);
+  return privateJson(session);
 };

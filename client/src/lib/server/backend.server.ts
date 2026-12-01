@@ -27,6 +27,26 @@ export function requireToken(event: RequestEvent) {
   return token;
 }
 
+export function publicSession(payload: unknown): Session {
+  if (!payload || typeof payload !== 'object' || !('user' in payload) || !('expiresAt' in payload)) {
+    error(503, 'Invalid session response.');
+  }
+  const { user, expiresAt } = payload;
+  if (!user || typeof user !== 'object' || !('id' in user) || typeof user.id !== 'string' ||
+      !('displayName' in user) || typeof user.displayName !== 'string' ||
+      typeof expiresAt !== 'number' || !Number.isFinite(expiresAt)) {
+    error(503, 'Invalid session response.');
+  }
+  return {
+    user: {
+      id: user.id,
+      displayName: user.displayName,
+      ...('email' in user && typeof user.email === 'string' && { email: user.email })
+    },
+    expiresAt
+  };
+}
+
 export function saveSession(event: RequestEvent, token: string, expiresAt: number) {
   event.cookies.set(sessionCookie, token, {
     path: '/', httpOnly: true, secure: event.url.protocol === 'https:', sameSite: 'lax', expires: new Date(expiresAt)
@@ -76,8 +96,7 @@ export async function getSession(event: RequestEvent): Promise<Session | null> {
     await response.body?.cancel();
     error(503, 'Could not check your session. Try again.');
   }
-  const { user, expiresAt } = await response.json();
-  return { user, expiresAt };
+  return publicSession(await response.json());
 }
 
 export async function readMutation(event: RequestEvent): Promise<Record<string, unknown>> {
@@ -86,8 +105,31 @@ export async function readMutation(event: RequestEvent): Promise<Record<string, 
   if (event.request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') {
     error(415, 'Expected a JSON request.');
   }
+  // Keep a common bound across adapters, including chunked requests.
+  const limit = 64 * 1024;
+  if (Number(event.request.headers.get('content-length')) > limit) error(413, 'Request is too large.');
+  const reader = event.request.body?.getReader();
+  if (!reader) error(400, 'Expected a JSON object.');
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let text = '';
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > limit) {
+        await reader.cancel();
+        error(413, 'Request is too large.');
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+    text += decoder.decode();
+  } finally {
+    reader.releaseLock();
+  }
   let body: unknown;
-  try { body = await event.request.json(); } catch { error(400, 'Invalid JSON.'); }
+  try { body = JSON.parse(text); } catch { error(400, 'Invalid JSON.'); }
   if (!body || typeof body !== 'object' || Array.isArray(body)) error(400, 'Expected a JSON object.');
   return body as Record<string, unknown>;
 }

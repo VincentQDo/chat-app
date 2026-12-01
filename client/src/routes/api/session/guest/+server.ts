@@ -1,5 +1,5 @@
 import type { RequestHandler } from './$types';
-import { backend, getSession, mockMode, postJson, privateJson, readMutation, relay, saveSession, setMockSession } from '#lib/server/backend.server';
+import { backend, getSession, mockMode, postJson, privateJson, publicSession, readMutation, relay, saveSession, setMockSession } from '#lib/server/backend.server';
 
 export const POST: RequestHandler = async (event) => {
   const { username } = await readMutation(event);
@@ -12,7 +12,9 @@ export const POST: RequestHandler = async (event) => {
   }
   const response = await backend(event, '/auth/guest', postJson({ username }));
   if (!response.ok) return relay(response);
-  const { user, expiresAt, token } = await response.json();
-  saveSession(event, token, expiresAt);
-  return privateJson({ user, expiresAt }, 201);
+  const payload = await response.json();
+  const session = publicSession(payload);
+  if (typeof payload.token !== 'string' || !payload.token) return privateJson({ error: 'Could not start session.' }, 503);
+  saveSession(event, payload.token, session.expiresAt);
+  return privateJson(session, 201);
 };
