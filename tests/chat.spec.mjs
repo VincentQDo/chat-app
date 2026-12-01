@@ -93,3 +93,36 @@ test("two guests join, exchange a message and a receipt, and reload history", as
     await Promise.all([alexContext.close(), mayaContext.close()]);
   }
 });
+
+test("a temporary session lookup failure keeps the returning guest's identity", async ({ page }) => {
+  const original = await joinGuest(page, "Returning guest");
+  const sessionUrl = `${apiUrl}/auth/session`;
+  await page.route(sessionUrl, route => route.fulfill({ status: 503 }));
+  await page.goto("/signin");
+  await expect(page.getByText("Could not check your session.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Join chat" })).toHaveCount(0);
+
+  await page.unroute(sessionUrl);
+  const restored = page.waitForResponse(sessionUrl);
+  await page.getByRole("button", { name: "Try again" }).click();
+  expect((await (await restored).json()).user.id).toBe(original.user.id);
+  await expect(page).toHaveURL(/\/chat\/global$/);
+});
+
+test("a storage failure leaves no active guest session", async ({ page, request }) => {
+  await page.addInitScript(() => {
+    Storage.prototype.setItem = function () {
+      throw new DOMException("Storage unavailable", "QuotaExceededError");
+    };
+  });
+  await page.goto("/signin");
+  await page.getByLabel("Username").fill("Guest");
+  const created = page.waitForResponse(`${apiUrl}/auth/guest`);
+  await page.getByRole("button", { name: "Join chat" }).click();
+  await expect(page.getByText(/Allow site storage/)).toBeVisible();
+  const { token } = await (await created).json();
+  const restored = await request.get(`${apiUrl}/auth/session`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  expect(restored.status()).toBe(401);
+});

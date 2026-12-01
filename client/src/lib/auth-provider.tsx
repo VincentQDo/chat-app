@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import type { AuthenticatedSession, AuthUser } from "@/models/auth";
+import type { AuthUser } from "@/models/auth";
 import { isMockMode } from "@/lib/client-mode";
 import { mockCurrentUser } from "@/lib/mock-data";
 import * as auth from "@/services/auth-service";
@@ -22,10 +22,10 @@ const storageKey = "chat.guest";
 const signedOut: AuthState = { status: "signed-out", user: null };
 const mockSession: AuthState = { status: "signed-in", user: mockCurrentUser };
 
-function readGuestToken() {
+function readGuestToken(): string | null {
   try {
     const guest = JSON.parse(localStorage.getItem(storageKey) || "null");
-    return typeof guest?.token === "string" ? guest.token as string : null;
+    return typeof guest?.token === "string" ? guest.token : null;
   } catch {
     return null;
   }
@@ -41,12 +41,6 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
   const [state, setState] = useState<AuthState>(isMockMode ? mockSession : { status: "loading", user: null });
   const [attempt, setAttempt] = useState(0);
   const currentToken = useRef<string>();
-
-  const startSession = useCallback((session: AuthenticatedSession) => {
-    currentToken.current = session.token;
-    localStorage.setItem(storageKey, JSON.stringify({ id: session.user.id, token: session.token }));
-    setState({ status: "signed-in", ...session });
-  }, []);
 
   const endSession = useCallback((token: string) => {
     if (currentToken.current !== token) return;
@@ -105,8 +99,20 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
   }, [state, endSession]);
 
   async function joinGuest(username: string) {
-    if (isMockMode) setState(mockSession);
-    else startSession(await auth.joinGuest(username));
+    if (isMockMode) {
+      setState(mockSession);
+      return;
+    }
+    const session = await auth.joinGuest(username);
+    try {
+      localStorage.setItem(storageKey, JSON.stringify({ id: session.user.id, token: session.token }));
+    } catch {
+      // Release the session if this browser cannot keep its credential.
+      await auth.signOut(session.token);
+      throw new Error("Could not save your guest session. Allow site storage and try again.");
+    }
+    currentToken.current = session.token;
+    setState({ status: "signed-in", ...session });
   }
 
   async function logOut() {

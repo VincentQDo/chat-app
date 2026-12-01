@@ -2,14 +2,15 @@
 
 import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useState } from "react";
+import SessionStatus from "@/components/session-status";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/lib/auth-provider";
 
-export default function Login() {
+export default function JoinChat() {
   const router = useRouter();
-  const { joinGuest, status } = useAuth();
+  const { joinGuest, status, retry } = useAuth();
   const [authError, setAuthError] = useState("");
   const [pending, setPending] = useState(false);
 
@@ -33,6 +34,8 @@ export default function Login() {
     }
   }
 
+  if (status !== "signed-out") return <SessionStatus failed={status === "error"} retry={retry} />;
+
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-sm flex-col justify-center gap-6 p-6">
       <h1 className="text-center text-3xl font-bold">Join the chat</h1>
@@ -42,7 +45,7 @@ export default function Login() {
           <Label htmlFor="username">Username</Label>
           <Input id="username" name="username" autoComplete="nickname" maxLength={40} required />
         </div>
-        <Button type="submit" disabled={pending || status === "loading"}>{pending ? "Joining…" : "Join chat"}</Button>
+        <Button type="submit" disabled={pending}>{pending ? "Joining…" : "Join chat"}</Button>
       </form>
     </main>
   );
