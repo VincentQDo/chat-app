@@ -1,3 +1,4 @@
+import { historyQuery } from "./history.js";
 import { Router } from "express";
 import { asyncHandler } from "./auth/http.js";
 
@@ -52,7 +53,7 @@ export function conversationsRouter(databaseRequest, notifyParticipants) {
     const { roomId } = req.params;
     if (!uuidPattern.test(roomId)) return res.sendStatus(404);
     const { id } = res.locals.session.user;
-    const response = await databaseRequest(`/conversations/${roomId}/messages?${userQuery(id)}`);
+    const response = await databaseRequest(`/conversations/${roomId}/messages?${historyQuery(req.query, { userId: id })}`);
     await sendConversationResponse(response, res);
   }));
 

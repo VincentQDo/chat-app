@@ -24,6 +24,9 @@ export class Room {
   connectionError = $state('');
   historyError = $state(false);
   sendError = $state('');
+  earlier = $state(false);
+  newer = $state(false);
+  paging = $state(false);
   draft = $state('');
 
   readonly options: RoomOptions;
@@ -47,6 +50,7 @@ export class Room {
     this.options = options;
     this.#path = `/api/rooms/${encodeURIComponent(options.roomId)}`;
     this.messages = mergeMessages([], options.messages);
+    this.earlier = !options.mock && options.messages.length >= 100;
     this.typing = options.mock ? options.mockTyping : [];
     this.ready = options.mock;
     this.historyError = options.historyError;
@@ -79,7 +83,7 @@ export class Room {
       const { message } = JSON.parse(event.data) as { message?: Message };
       if (!message || message.roomId !== this.options.roomId) return;
       const unseen = !this.messages.some(item => item.messageId === message.messageId);
-      this.#receive([message]);
+      if (!this.newer) this.#receive([message]);
       if (!unseen || message.userId === this.options.user.id) return;
       if (this.#focused && !document.hidden) void this.#markRead();
       else {
@@ -148,7 +152,36 @@ export class Room {
   }
 
   #receive(items: Message[]) {
+    if (this.messages.length >= 200 && items.some(row => !this.messages.some(old => old.messageId === row.messageId))) this.earlier = true;
     this.messages = mergeMessages(this.messages, items.map(message => this.#receipts.reconcile(message)));
+  }
+
+  async page(direction: 'before' | 'after') {
+    const edge = direction === 'before' ? this.messages.at(0) : this.messages.at(-1);
+    if (!edge || this.paging) return;
+    this.paging = true;
+    this.#historyRequest?.abort();
+    try {
+      const query = "cursor=" + encodeURIComponent(`${direction}:${edge.createdAt}:${edge.messageId}`);
+      const response = await fetch(this.#path + '/messages?' + query, { signal: this.#lifetime.signal });
+      if (!response.ok) throw new Error('History unavailable');
+      const rows: Message[] = await response.json();
+      if (direction === 'before') {
+        const previous = this.messages.slice(0, 200 - rows.length);
+        this.newer ||= previous.length < this.messages.length;
+        this.messages = mergeMessages(previous, rows);
+        this.earlier = rows.length === 100;
+      } else {
+        this.earlier ||= this.messages.length + rows.length > 200;
+        this.#receive(rows);
+        this.newer = rows.length === 100;
+      }
+      this.historyError = false;
+    } catch {
+      this.historyError = true;
+    } finally {
+      this.paging = false;
+    }
   }
 
   async refreshHistory() {
@@ -165,7 +198,14 @@ export class Room {
       }
       const history: Message[] = await response.json();
       if (request.signal.aborted) return;
-      this.#receive(history);
+      if (!this.newer && !this.paging) {
+        if (history.length >= 100 && !history.some(row => this.messages.some(old => old.messageId === row.messageId))) {
+          const last = history.at(-1)!;
+          this.messages = this.messages.filter(row => row.createdAt >= last.createdAt);
+        }
+        this.#receive(history);
+        this.earlier ||= history.length >= 100;
+      }
       this.historyError = false;
       if (this.#focused) void this.#markRead();
       return response.status;
@@ -263,7 +303,7 @@ export class Room {
       } else {
         const response = await this.#command({ type: 'message', content });
         const { message } = await response.json();
-        this.#receive([message]);
+        if (!this.newer) this.#receive([message]);
       }
       if (this.draft === draft) this.draft = '';
     } catch {

@@ -25,7 +25,7 @@ export function mergeMessages(current: Message[], incoming: Message[]): Message[
     messages.set(message.messageId, withStatuses(message, previous?.statuses ?? []));
   }
   return Array.from(messages.values())
-    .sort((a, b) => a.createdAt - b.createdAt || a.messageId.localeCompare(b.messageId))
+    .sort((a, b) => a.createdAt - b.createdAt || (a.messageId < b.messageId ? -1 : a.messageId > b.messageId ? 1 : 0))
     .slice(-messageLimit);
 }
 

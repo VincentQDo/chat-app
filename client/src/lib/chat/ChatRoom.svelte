@@ -40,6 +40,17 @@
     };
   });
 
+  async function loadPage(direction: 'before' | 'after') {
+    const rows = Array.from(transcript.querySelectorAll<HTMLElement>('[data-message]'));
+    const top = scroller.getBoundingClientRect().top;
+    const anchor = rows.find(row => row.getBoundingClientRect().bottom > top);
+    const position = anchor?.getBoundingClientRect().top;
+    followMessages = false;
+    await room.page(direction);
+    await tick();
+    if (anchor?.isConnected && position !== undefined) scroller.scrollTop += anchor.getBoundingClientRect().top - position;
+  }
+
   function syncFocus() {
     room.focus(!document.hidden && document.hasFocus() && document.activeElement === editor);
   }
@@ -77,9 +88,11 @@
     class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-6"
     onscroll={() => followMessages = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 100}>
     <div bind:this={transcript} class="mx-auto w-full max-w-4xl">
+      {#if room.earlier}<button class="btn btn-sm" disabled={room.paging} onclick={() => loadPage('before')}>Load earlier</button>{/if}
       {#each room.messages as message (message.messageId)}
         <MessageRow {message} user={room.options.user} compact={preferences.compact} {clock} />
       {/each}
+      {#if room.newer}<button class="btn btn-sm" disabled={room.paging} onclick={() => loadPage('after')}>Load newer</button>{/if}
       {#if room.pending}
         <MessageRow message={room.pending} user={room.options.user} compact={preferences.compact} {clock} pending />
       {/if}

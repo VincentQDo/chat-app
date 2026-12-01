@@ -1,3 +1,4 @@
+import { historyQuery } from "./history.js";
 import express from "express";
 import cors from "cors";
 import { createServer } from "node:http";
@@ -53,11 +54,13 @@ app.use("/conversations", requireSession(provider), conversationsRouter(database
   io.to([guestChannel(senderId), guestChannel(recipientId)]).emit("conversations:changed");
 }));
 
-app.get("/globalmessages", requireSession(provider), asyncHandler(async (_req, res) => {
-  const response = await databaseRequest("/messages?roomId=global");
+app.get("/globalmessages", requireSession(provider), asyncHandler(async (req, res) => {
+  const query = historyQuery(req.query, { roomId: "global" });
+  const response = await databaseRequest("/messages?" + query);
+  if (response.status === 400) return res.sendStatus(400);
   if (!response.ok) throw new Error("Failed to fetch history");
   const messages = await response.json();
-  res.json(messages.sort((a, b) => a.createdAt - b.createdAt));
+  res.json(String(req.query.cursor).startsWith("after:") ? messages : messages.reverse());
 }));
 
 app.post("/rooms/:roomId/commands", requireSession(provider), asyncHandler(async (req, res) => {

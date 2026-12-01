@@ -7,7 +7,7 @@ router.get("/", async (req, res) => {
   console.log("[INFO] Getting all messages");
   const { limit, offset, roomId } = req.query;
   if (roomId !== undefined && roomId !== "global") return res.sendStatus(404);
-  const data = await getAllMessages(limit, offset, "global");
+  const data = await getAllMessages(limit, offset, "global", req.query.cursor);
   res.json(data);
 });
 
