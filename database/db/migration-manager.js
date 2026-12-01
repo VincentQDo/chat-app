@@ -91,7 +91,7 @@ export class MigrationManager {
       this.db.get(statement, (error, row) => error ? reject(error) : resolve(row));
     });
     // Rebuilding a parent table with enforcement on would cascade its DROP into child tables.
-    const rebuild = /^-- rebuild-referenced-table\r?\n/.test(sql);
+    const rebuild = sql.trimStart().split('\n', 1)[0].trimEnd() === '-- rebuild-referenced-table';
     const restoreForeignKeys = rebuild && (await firstRow('PRAGMA foreign_keys')).foreign_keys === 1;
     if (restoreForeignKeys) await exec('PRAGMA foreign_keys = OFF');
     let transactionOpen = false;
