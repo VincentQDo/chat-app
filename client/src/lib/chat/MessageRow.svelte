@@ -27,4 +27,11 @@
   </header>
   <p class={`min-w-0 whitespace-pre-wrap break-words [overflow-wrap:anywhere] ${compact ? 'text-sm' : `chat-bubble ${mine ? 'chat-bubble-primary' : ''}`}`}>{message.content}</p>
   {#if !compact && mine}<span class="chat-footer mt-1 text-xs text-base-content/70">{pending ? 'Sending…' : deliveryLabel(message)}</span>{/if}
+  {#if mine && message.statuses?.some(s => s.status === 'read' && s.userId !== user.id)}
+    <details class="text-xs"><summary>Read by {message.statuses.filter(s => s.status === 'read' && s.userId !== user.id).length}</summary>
+      <ul>{#each message.statuses.filter(s => s.status === 'read' && s.userId !== user.id) as receipt (receipt.userId)}
+        <li>{receipt.displayName || receipt.userId}{#if receipt.updatedAt} · {clock.format(receipt.updatedAt)}{/if}</li>
+      {/each}</ul>
+    </details>
+  {/if}
 </article>

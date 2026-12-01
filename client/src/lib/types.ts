@@ -13,6 +13,7 @@ export interface Message {
 }
 
 export interface MessageStatus {
+  displayName?: string | null;
   userId: string;
   status: "sent" | "delivered" | "read";
   updatedAt?: number;

@@ -65,7 +65,7 @@ export function roomCommands(io, databaseRequest) {
           if (!statuses.length) return;
           const response = await databaseRequest("/messages/status", { method: "PATCH", body: { statuses, roomId } });
           if (!response.ok) throw new Error("Could not save receipts");
-          const saved = await response.json();
+          const saved = (await response.json()).map(receipt => ({ ...receipt, displayName: user.displayName }));
           if (saved.length) io.to(chatChannel(roomId)).emit("read", { roomId, success: { statuses: saved } });
           return { statuses: saved };
         }

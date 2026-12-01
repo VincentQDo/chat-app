@@ -174,7 +174,7 @@ export function getAllMessages(limit = 100, offset = 0, roomId = null, cursor) {
       // Batch fetch all statuses for the returned messages in one query
       const messageIds = msgs.map((r) => r.messageId);
       const placeholders = messageIds.map(() => "?").join(",");
-      const statusSql = `SELECT messageId, userId, status, updatedAt FROM message_status WHERE messageId IN (${placeholders})`;
+      const statusSql = `SELECT s.messageId, s.userId, s.status, s.updatedAt, u.displayName FROM message_status s LEFT JOIN users u ON u.userId = s.userId WHERE s.messageId IN (${placeholders})`;
 
       db.all(statusSql, messageIds, (statusErr, statusRows) => {
         if (statusErr) {
@@ -188,7 +188,7 @@ export function getAllMessages(limit = 100, offset = 0, roomId = null, cursor) {
         const statusMap = new Map();
         for (const s of statusRows || []) {
           if (!statusMap.has(s.messageId)) statusMap.set(s.messageId, []);
-          statusMap.get(s.messageId).push({ userId: s.userId, status: s.status, updatedAt: s.updatedAt });
+          statusMap.get(s.messageId).push({ userId: s.userId, displayName: s.displayName, status: s.status, updatedAt: s.updatedAt });
         }
 
         // Combine
