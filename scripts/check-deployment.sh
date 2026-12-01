@@ -40,6 +40,7 @@ backend_identity() {
 }
 
 kubectl create namespace "$namespace"
+kubectl label namespace "$namespace" pod-security.kubernetes.io/enforce=restricted
 kubectl -n "$namespace" create secret generic banterbox-api-key --from-literal=API_KEY=deployment-test
 deploy self-hosted
 database_request create

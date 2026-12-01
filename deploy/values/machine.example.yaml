@@ -11,6 +11,7 @@ api:
     existingSecret: ""
   ingress:
     enabled: true
+    className: traefik
     host: api.example.com
     tlsSecretName: banterbox-api-tls
     # annotations:
@@ -28,6 +29,7 @@ ui:
     digest: ""
   ingress:
     enabled: true
+    className: traefik
     host: chat.example.com
     tlsSecretName: banterbox-ui-tls
     # annotations:

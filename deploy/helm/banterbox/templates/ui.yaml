@@ -17,12 +17,17 @@ spec:
       labels:
         {{- include "banterbox.labels" $labels | nindent 8 }}
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "banterbox.podSecurityContext" . | nindent 8 }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       containers:
         - name: ui
+          securityContext:
+            {{- include "banterbox.containerSecurityContext" . | nindent 12 }}
           image: {{ include "banterbox.image" .Values.ui.image | quote }}
           env:
             - name: PUBLIC_API_URL

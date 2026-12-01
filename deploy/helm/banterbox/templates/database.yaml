@@ -39,7 +39,9 @@ spec:
       labels:
         {{- include "banterbox.labels" $labels | nindent 8 }}
     spec:
+      automountServiceAccountToken: false
       securityContext:
+        {{- include "banterbox.podSecurityContext" . | nindent 8 }}
         fsGroup: 1000
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
@@ -47,6 +49,8 @@ spec:
       {{- end }}
       containers:
         - name: database
+          securityContext:
+            {{- include "banterbox.containerSecurityContext" . | nindent 12 }}
           image: {{ include "banterbox.image" .Values.database.image | quote }}
           ports:
             - name: http

@@ -26,7 +26,9 @@ metadata:
     {{- toYaml . | nindent 4 }}
   {{- end }}
 spec:
-  ingressClassName: {{ .ingress.className | quote }}
+  {{- with .ingress.className }}
+  ingressClassName: {{ . | quote }}
+  {{- end }}
   tls:
     - hosts:
         - {{ $host | quote }}
@@ -42,4 +44,18 @@ spec:
                 name: {{ .service }}
                 port:
                   name: http
+{{- end }}
+
+{{- define "banterbox.podSecurityContext" -}}
+runAsNonRoot: true
+runAsUser: 1000
+runAsGroup: 1000
+seccompProfile:
+  type: RuntimeDefault
+{{- end }}
+
+{{- define "banterbox.containerSecurityContext" -}}
+allowPrivilegeEscalation: false
+capabilities:
+  drop: ["ALL"]
 {{- end }}
