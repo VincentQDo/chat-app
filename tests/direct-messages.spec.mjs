@@ -1,19 +1,29 @@
 import { expect, test } from "@playwright/test";
-import { apiUrl, io, joinGuest } from "./guest.mjs";
+import { appOrigin, joinGuest, sameOrigin, sendMessage } from "./guest.mjs";
 
-async function sendMessage(page, text) {
-  await page.getByPlaceholder("Type your message here...").fill(text);
-  await page.getByRole("button", { name: "Send message" }).click();
-}
+test("two guests share an ID, receive live DM updates, and reload their history", async ({ browser, page: sender }) => {
+  // Count live instances without retaining streams after they close.
+  await sender.addInitScript(() => {
+    const NativeEventSource = window.EventSource;
+    let active = 0;
+    window.EventSource = class extends NativeEventSource {
+      constructor(...args) {
+        super(...args);
+        this.counted = true;
+        active++;
+      }
 
-test("guests start a private conversation by shared ID and return to its history", async ({ browser, page: sender, request }) => {
+      close() {
+        if (this.counted) active--;
+        this.counted = false;
+        super.close();
+      }
+    };
+    window.activeChatStreams = () => active;
+  });
   const recipient = await browser.newPage();
   try {
-    const [, recipientSession] = await Promise.all([
-      joinGuest(sender, "Morgan"),
-      joinGuest(recipient, "Riley"),
-    ]);
-
+    const [, recipientSession] = await Promise.all([joinGuest(sender, "Morgan"), joinGuest(recipient, "Riley")]);
     await recipient.getByRole("button", { name: /Riley/ }).click();
     await recipient.getByRole("menuitem", { name: "Share guest ID" }).click();
     const sharedId = await recipient.getByLabel("Your guest ID").inputValue();
@@ -22,83 +32,68 @@ test("guests start a private conversation by shared ID and return to its history
 
     await sender.getByRole("button", { name: "New Chat" }).click();
     await sender.getByLabel("Recipient guest ID").fill(sharedId);
-    const created = sender.waitForResponse(response =>
-      response.url() === `${apiUrl}/conversations` && response.request().method() === "POST"
-    );
     await sender.getByRole("button", { name: "Start chat" }).click();
-    const creation = await created;
-    expect(creation.ok()).toBe(true);
-    const conversation = await creation.json();
-    expect(conversation.peer).toMatchObject({ id: sharedId, displayName: "Riley" });
-    const roomPath = `/chat/dm/${encodeURIComponent(conversation.roomId)}`;
-    const historyUrl = `${apiUrl}/conversations/${encodeURIComponent(conversation.roomId)}/messages`;
-    await expect(sender).toHaveURL(url => url.pathname === roomPath);
-
-    const recipientLink = recipient.getByRole("link", { name: "Morgan", exact: true });
-    const joined = recipient.waitForResponse(historyUrl);
-    await recipientLink.click();
-    expect((await joined).ok()).toBe(true);
+    await expect(sender).toHaveURL(/\/chat\/dm\/[\w-]+$/);
+    await expect(sender.getByRole("heading", { name: "Riley" })).toBeVisible();
+    const roomPath = new URL(sender.url()).pathname;
+    await recipient.getByRole("link", { name: "Morgan", exact: true }).click();
     await expect(recipient).toHaveURL(url => url.pathname === roomPath);
 
-    const message = "Are you around for a private chat?";
-    const reply = "Yes, I am here.";
-    await sendMessage(sender, message);
-    await expect(recipient.getByText(message, { exact: true })).toBeVisible();
-    await sendMessage(recipient, reply);
-    await expect(sender.getByText(reply, { exact: true })).toBeVisible();
-
+    await sendMessage(sender, "Are you around for a private chat?");
+    await expect(recipient.getByText("Are you around for a private chat?", { exact: true })).toBeVisible();
+    await sendMessage(recipient, "Yes, I am here.");
+    await expect(sender.getByText("Yes, I am here.", { exact: true })).toBeVisible();
     await recipient.reload();
-    await expect(recipient.getByText(message, { exact: true })).toBeVisible();
-    await expect(recipient.getByText(reply, { exact: true })).toBeVisible();
+    await expect(recipient.getByText("Are you around for a private chat?", { exact: true })).toBeVisible();
+    await expect(recipient.getByText("Yes, I am here.", { exact: true })).toBeVisible();
+    for (let visit = 0; visit < 2; visit++) {
+      await sender.getByRole("link", { name: "Global Chat", exact: true }).click();
+      await expect(sender.getByRole("heading", { name: "Global Chat" })).toBeVisible();
+      await expect.poll(() => sender.evaluate(() => window.activeChatStreams())).toBe(1);
+      await sender.getByRole("link", { name: "Riley", exact: true }).click();
+      await expect(sender.getByText("Yes, I am here.", { exact: true })).toBeVisible();
+      await expect.poll(() => sender.evaluate(() => window.activeChatStreams())).toBe(1);
+    }
+    await sender.getByRole("button", { name: /Morgan/ }).click();
+    await sender.getByRole("menuitem", { name: "Log out" }).click();
+    await expect(sender).toHaveURL(/\/signin(?:\?.*)?$/);
+    await expect.poll(() => sender.evaluate(() => window.activeChatStreams())).toBe(0);
 
-    const globalHistory = await request.get(`${apiUrl}/globalmessages`, {
-      headers: { Authorization: `Bearer ${recipientSession.token}` },
-    });
-    expect(globalHistory.ok()).toBe(true);
-    expect((await globalHistory.json()).map(row => row.roomId)).not.toContain(conversation.roomId);
+    const history = await recipient.request.get("/api/rooms/global/messages");
+    expect(history.ok()).toBe(true);
+    expect((await history.json()).map(row => row.roomId)).not.toContain(roomPath.split("/").pop());
   } finally {
     await recipient.close();
   }
 });
 
-async function createGuest(request, username) {
-  const response = await request.post(`${apiUrl}/auth/guest`, { data: { username } });
-  expect(response.ok()).toBe(true);
-  const { user, token } = await response.json();
-  return { id: user.id, token, headers: { Authorization: `Bearer ${token}` } };
-}
-
-test("a pair of guests shares one conversation and only members can read it", async ({ request }) => {
-  const [first, second, third] = await Promise.all([
-    createGuest(request, "Taylor"),
-    createGuest(request, "Avery"),
-    createGuest(request, "Quinn"),
-  ]);
-  const url = `${apiUrl}/conversations`;
-  const [forward, reverse] = await Promise.all([
-    request.post(url, { headers: first.headers, data: { recipientId: second.id } }),
-    request.post(url, { headers: second.headers, data: { recipientId: first.id } }),
-  ]);
-  expect(forward.ok()).toBe(true);
-  expect(reverse.ok()).toBe(true);
-  const { roomId } = await forward.json();
-  expect((await reverse.json()).roomId).toBe(roomId);
-
-  const listed = await request.get(url, { headers: second.headers });
-  expect(await listed.json()).toEqual([
-    expect.objectContaining({ roomId, peer: expect.objectContaining({ id: first.id }) }),
-  ]);
-
-  const historyUrl = `${url}/${encodeURIComponent(roomId)}/messages`;
-  expect((await request.get(historyUrl, { headers: first.headers })).status()).toBe(200);
-  expect((await request.get(historyUrl, { headers: third.headers })).status()).toBe(404);
-  const outsiderSocket = io(apiUrl, { auth: { token: third.token }, reconnection: false });
+test("one room per pair; private history and event streams require membership", async ({ playwright }) => {
+  const contexts = await Promise.all(["Taylor", "Avery", "Quinn"].map(async username => {
+    const context = await playwright.request.newContext({ baseURL: appOrigin, extraHTTPHeaders: sameOrigin });
+    const response = await context.post("/api/session/guest", { data: { username } });
+    expect(response.status()).toBe(201);
+    const { user } = await response.json();
+    return { context, id: user.id };
+  }));
   try {
-    const result = await outsiderSocket.timeout(5000).emitWithAck("join:room", { roomId });
-    expect(result.error).toBe("Chat room unavailable");
+    const [first, second, third] = contexts;
+    const url = "/api/conversations";
+    const [a, b] = await Promise.all([
+      first.context.post(url, { data: { recipientId: second.id } }),
+      second.context.post(url, { data: { recipientId: first.id } }),
+    ]);
+    expect(a.ok() && b.ok()).toBe(true);
+    const { roomId } = await a.json();
+    expect((await b.json()).roomId).toBe(roomId);
+    expect(await (await second.context.get(url)).json()).toEqual([
+      expect.objectContaining({ roomId, peer: expect.objectContaining({ id: first.id }) }),
+    ]);
+    const room = `/api/rooms/${encodeURIComponent(roomId)}`;
+    expect((await first.context.get(`${room}/messages`)).status()).toBe(200);
+    expect((await third.context.get(`${room}/messages`)).status()).toBe(404);
+    expect((await third.context.get(`${room}/events`, { timeout: 5000 })).status()).toBe(404);
+    expect(await (await third.context.get(url)).json()).toEqual([]);
   } finally {
-    outsiderSocket.disconnect();
+    await Promise.all(contexts.map(({ context }) => context.dispose()));
   }
-  const outsiderRooms = await request.get(url, { headers: third.headers });
-  expect(await outsiderRooms.json()).toEqual([]);
 });
