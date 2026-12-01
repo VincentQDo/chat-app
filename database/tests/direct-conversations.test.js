@@ -66,6 +66,8 @@ test("opening a pair concurrently creates one private room with two durable memb
   assert.ok(await addMessage({ userId: a, roomId, messageId, content: "DM" }));
   assert.deepEqual(await markMessagesAsReadPrepared([{ messageId, userId: c, status: "read" }], roomId), []);
   await revokeGuestSession(bob.token);
+  assert.equal(await openConversation(c, b), null);
+  assert.equal((await openConversation(a, b)).conversation.roomId, roomId);
   await revokeGuestSession(outsider.token);
   assert.deepEqual(await listConversations(a), [{ roomId, peer: bob.user }]);
   assert.equal(await openConversation(a, c), null);

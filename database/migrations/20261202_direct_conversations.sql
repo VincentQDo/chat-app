@@ -40,7 +40,6 @@ BEGIN
 END;
 
 -- Keep participant/author identities for history after a guest leaves. Drop unused profiles.
-CREATE INDEX idx_messages_user ON messages(userId);
 CREATE TRIGGER retire_unused_guest AFTER DELETE ON guest_sessions
 BEGIN
     DELETE FROM users WHERE userId = OLD.user_id AND isGuest = 1
