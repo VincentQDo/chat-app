@@ -46,7 +46,7 @@ export async function roomStream(event: RequestEvent, roomId: string): Promise<R
     cancel: dispose
   });
 
-  for (const name of ['message', 'read', 'delivered', 'typing:start', 'typing:stop', 'conversations:changed']) {
+  for (const name of ['message', 'read', 'delivered', 'typing:start', 'typing:stop', 'receipt-preference', 'conversations:changed']) {
     socket.on(name, (data: unknown) => { if (joined) emit(name, data); });
   }
   socket.on('session:ended', () => {

@@ -35,6 +35,7 @@
     });
     resize.observe(transcript);
     return () => {
+      observer?.disconnect();
       resize.disconnect();
       room.dispose();
     };
@@ -51,8 +52,20 @@
     if (anchor?.isConnected && position !== undefined) scroller.scrollTop += anchor.getBoundingClientRect().top - position;
   }
 
+  let observer: IntersectionObserver | undefined;
+  function observeRow(element: HTMLElement) {
+    observer ??= new IntersectionObserver(entries => {
+      for (const entry of entries) room.visibility((entry.target as HTMLElement).dataset.id!, entry.isIntersecting);
+    }, { root: scroller });
+    observer.observe(element);
+    return () => {
+      observer?.unobserve(element);
+      room.visibility(element.dataset.id!, false);
+    };
+  }
+
   function syncFocus() {
-    room.focus(!document.hidden && document.hasFocus() && document.activeElement === editor);
+    room.focus(!document.hidden && document.hasFocus());
   }
 
   async function send(event?: SubmitEvent) {

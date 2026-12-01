@@ -11,6 +11,7 @@ interface RoomOptions {
 }
 
 type Command =
+  | { type: 'receipt-preference'; enabled?: boolean }
   | { type: 'message'; content: string }
   | { type: 'typing:start' | 'typing:stop' }
   | { type: 'read'; statuses: { messageId: string }[] };
@@ -37,6 +38,27 @@ export class Room {
   #streamId?: string;
   #focused = false;
   #reading = false;
+  // Membership is consumed only by the asynchronous read command.
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  #visible = new Set<string>();
+  receiptsEnabled = $state<boolean | null>(null);
+
+  visibility(id: string, visible: boolean) {
+    if (visible) this.#visible.add(id);
+    else this.#visible.delete(id);
+    if (visible) void this.#markRead();
+  }
+
+  async preference(enabled?: boolean) {
+    try {
+      const response = await this.#command({ type: 'receipt-preference', enabled });
+      this.receiptsEnabled = (await response.json()).enabled;
+      void this.#markRead();
+    } catch {
+      this.sendError = 'Could not load receipt settings.';
+    }
+  }
+
   #typingSent = false;
   #typingWanted = false;
   #typingPending = false;
@@ -76,6 +98,7 @@ export class Room {
       this.typing = [];
       this.#typingSent = false;
       this.#typingWanted = false;
+      void this.preference();
       refreshList();
       void this.refreshHistory();
     });
@@ -111,6 +134,10 @@ export class Room {
       if (user.roomId === this.options.roomId) this.typing = this.typing.filter(item => item.userId !== user.userId);
     });
     source.addEventListener('conversations:changed', refreshList);
+    source.addEventListener('receipt-preference', event => {
+      this.receiptsEnabled = JSON.parse(event.data).enabled;
+      void this.#markRead();
+    });
     source.addEventListener('session:ended', () => {
       this.dispose();
       sessionEnded();
@@ -237,17 +264,18 @@ export class Room {
   }
 
   async #markRead() {
-    if (this.#reading || !this.ready || document.hidden) return;
+    if (this.#reading || !this.ready || !this.receiptsEnabled || document.hidden) return;
     this.#reading = true;
     try {
-      while (this.#focused && !document.hidden && this.ready) {
-        const unread = this.messages.filter(message => message.userId !== this.options.user.id &&
+      while (this.receiptsEnabled && document.hasFocus() && !document.hidden && this.ready) {
+        const unread = this.messages.filter(message => this.#visible.has(message.messageId) && message.userId !== this.options.user.id &&
           !message.statuses?.some(s => s.userId === this.options.user.id && s.status === 'read')).slice(0, 100);
         if (!unread.length) return;
         const ids = unread.map(({ messageId }) => ({ messageId }));
-        if (!this.options.mock) await this.#command({ type: 'read', statuses: ids });
-        const receipts = ids.map(item => ({ ...item, userId: this.options.user.id, status: 'read' as const }));
-        this.messages = this.#receipts.apply(this.messages, receipts);
+        const response = await this.#command({ type: 'read', statuses: ids });
+        const { statuses } = await response.json();
+        if (!statuses.length) return;
+        this.messages = this.#receipts.apply(this.messages, statuses);
       }
     } catch {
       // A reconnect, refocus or incoming message will retry outstanding reads.

@@ -343,6 +343,7 @@ export function markMessagesAsReadPrepared(statuses, roomId = null) {
     SELECT receipts.messageId, receipts.userId, receipts.status, ?
     FROM receipts JOIN messages ON messages.messageId = receipts.messageId
     WHERE messages.roomId = ?
+      AND EXISTS (SELECT 1 FROM users WHERE users.userId = receipts.userId AND users.sendReadReceipts = 1)
       AND (messages.roomId = 'global' OR EXISTS (
         SELECT 1 FROM room_members AS member
         WHERE member.roomId = messages.roomId AND member.userId = receipts.userId

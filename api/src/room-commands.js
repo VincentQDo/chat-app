@@ -48,6 +48,15 @@ export function roomCommands(io, databaseRequest) {
         case "typing:stop":
           stopTyping(roomId);
           return;
+        case "receipt-preference": {
+          const response = await databaseRequest("/guest-sessions/receipt-preference", {
+            method: "POST", body: { userId: user.id, enabled: data.enabled }
+          });
+          if (!response.ok) throw new RoomCommandError(503, "Preference unavailable");
+          const preference = await response.json();
+          if (data.enabled !== undefined) io.to(`guest:${user.id}`).emit("receipt-preference", preference);
+          return preference;
+        }
         case "read": {
           if (!Array.isArray(data.statuses)) throw new RoomCommandError(400, "Expected message receipts.");
           const ids = new Set(data.statuses.slice(0, 100).map(status => status?.messageId));
@@ -57,8 +66,8 @@ export function roomCommands(io, databaseRequest) {
           const response = await databaseRequest("/messages/status", { method: "PATCH", body: { statuses, roomId } });
           if (!response.ok) throw new Error("Could not save receipts");
           const saved = await response.json();
-          io.to(chatChannel(roomId)).emit("read", { roomId, success: { statuses: saved } });
-          return;
+          if (saved.length) io.to(chatChannel(roomId)).emit("read", { roomId, success: { statuses: saved } });
+          return { statuses: saved };
         }
         case "message": {
           const content = data.content;
