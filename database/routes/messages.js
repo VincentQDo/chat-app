@@ -6,7 +6,8 @@ const router = express.Router();
 router.get("/", async (req, res) => {
   console.log("[INFO] Getting all messages");
   const { limit, offset, roomId } = req.query;
-  const data = await getAllMessages(limit, offset, roomId);
+  if (roomId !== undefined && roomId !== "global") return res.sendStatus(404);
+  const data = await getAllMessages(limit, offset, "global");
   res.json(data);
 });
 

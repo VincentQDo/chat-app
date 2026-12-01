@@ -3,12 +3,12 @@
 import {
   ChevronsUpDown,
   LogOut,
+  Share2,
 } from "lucide-react"
 
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
@@ -20,6 +20,7 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@/components/ui/sidebar"
+import ShareGuestId from "@/components/share-guest-id";
 import { useState } from "react";
 import { useAuth } from "@/lib/auth-provider";
 import { Switch } from "./ui/switch";
@@ -28,7 +29,8 @@ import { useCompact } from "@/lib/compact-provider";
 
 export function NavUser() {
   const { isMobile } = useSidebar();
-  const { user, logOut } = useAuth();
+  const { user, token, logOut } = useAuth();
+  const [shareOpen, setShareOpen] = useState(false);
   const [logoutError, setLogoutError] = useState("");
 
   async function handleLogOut() {
@@ -44,7 +46,7 @@ export function NavUser() {
   return (
     <SidebarMenu>
       <SidebarMenuItem>
-        <DropdownMenu>
+        <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
             <SidebarMenuButton
               size="lg"
@@ -61,6 +63,7 @@ export function NavUser() {
             className="w-(--radix-dropdown-menu-trigger-width) min-w-56 rounded-lg"
             side={isMobile ? "bottom" : "right"}
             align="start"
+            onCloseAutoFocus={event => { if (shareOpen) event.preventDefault(); }}
             sideOffset={4}
           >
             <DropdownMenuLabel className="p-0 font-normal">
@@ -76,12 +79,19 @@ export function NavUser() {
               </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
+            {token && (
+              <DropdownMenuItem className="gap-2" onSelect={() => setShareOpen(true)}>
+                <Share2 size={16} className="text-muted-foreground" />
+                Share guest ID
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem className="gap-2" onClick={handleLogOut}>
               <LogOut size={16} className="text-muted-foreground" />
               Log out
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        {shareOpen && user && <ShareGuestId guestId={user.id} onClose={() => setShareOpen(false)} />}
         {logoutError && <p role="alert" className="px-2 text-sm">{logoutError}</p>}
       </SidebarMenuItem>
     </SidebarMenu>

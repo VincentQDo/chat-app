@@ -1,20 +1,5 @@
-import { createRequire } from "node:module";
 import { test, expect } from "@playwright/test";
-
-const { io } = createRequire(new URL("../client/package.json", import.meta.url))("socket.io-client");
-const apiUrl = `http://127.0.0.1:${process.env.TEST_API_PORT || 8320}`;
-
-async function joinGuest(page, username) {
-  await page.goto("/chat/global");
-  await expect(page).toHaveURL(/\/signin$/);
-  await page.getByLabel("Username").fill(username);
-  const session = page.waitForResponse((response) => response.url() === `${apiUrl}/auth/guest`);
-  const history = page.waitForResponse((response) => response.url() === `${apiUrl}/globalmessages`);
-  await page.getByRole("button", { name: "Join chat" }).click();
-  await expect(page).toHaveURL(/\/chat\/global$/);
-  expect((await history).ok()).toBe(true);
-  return (await session).json();
-}
+import { apiUrl, io, joinGuest } from "./guest.mjs";
 
 async function checkRejectedSocket(token) {
   const socket = io(apiUrl, { auth: { token }, reconnection: false, autoConnect: false, timeout: 5000 });
