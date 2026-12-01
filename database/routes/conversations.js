@@ -30,7 +30,7 @@ router.use("/:roomId", async (req, res, next) => {
 router.get("/:roomId", (_req, res) => res.json(res.locals.conversation));
 
 router.get("/:roomId/messages", async (req, res) => {
-  const history = await getAllMessages(req.query.limit, undefined, res.locals.conversation.roomId, req.query.cursor);
+  const history = await getAllMessages(req.query.limit, undefined, res.locals.conversation.roomId, req.query.cursor, req.query.userId);
   res.json(req.query.cursor?.startsWith("after:") ? history : history.reverse());
 });
 
