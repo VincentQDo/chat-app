@@ -2,6 +2,7 @@
 	import { resolve } from '$app/paths';
 	import { goto, invalidate, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
+	import { onMount } from 'svelte';
 	import type { LayoutProps } from './$types';
 	import ChatSidebar from '#lib/ui/ChatSidebar.svelte';
 	import GuestDialogs from '#lib/ui/GuestDialogs.svelte';
@@ -10,6 +11,9 @@
 	let { data, children }: LayoutProps = $props();
 	let drawer = $state<HTMLDialogElement>();
 	let dialogs = $state<ReturnType<typeof GuestDialogs>>();
+	let hydrated = $state(false);
+	onMount(() => { hydrated = true; });
+
 	let desktopOpen = $state(true);
 	let mobileOpen = $state(false);
 	let feedback = $state('');
@@ -85,6 +89,7 @@
 	{#if data.session}
 		<ChatSidebar
 			user={data.session.user}
+			{hydrated}
 			mock={data.mock}
 			conversations={data.conversations}
 			listFailed={data.conversationsError}
@@ -104,7 +109,7 @@
 {#if data.sessionError}
 	<main class="grid justify-items-center gap-3 p-6">
 		<p role="alert">Could not check your session.</p>
-		<button class="btn" onclick={() => refreshAll()}>Try again</button>
+		<button class="btn" disabled={!hydrated} onclick={() => refreshAll()}>Try again</button>
 	</main>
 {:else if data.session}
 	<div class="bg-base-200 flex h-dvh min-h-0">
@@ -113,7 +118,7 @@
 		{/if}
 		<main class="bg-base-100 flex min-w-0 flex-1 flex-col overflow-hidden md:m-2 md:rounded-box">
 			<header class="border-base-300 flex min-h-14 shrink-0 items-center gap-2 border-b px-2">
-				<button type="button" class="btn btn-ghost btn-square" aria-label="Toggle Sidebar" onclick={toggleSidebar}>
+				<button type="button" class="btn btn-ghost btn-square" aria-label="Toggle Sidebar" disabled={!hydrated} onclick={toggleSidebar}>
 					<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="size-5">
 						<rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M9 4v16"></path>
 					</svg>

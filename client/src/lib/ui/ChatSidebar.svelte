@@ -6,6 +6,7 @@
 	import type { AuthUser, Conversation } from '#lib/types.ts';
 	type Props = {
 		user: AuthUser;
+		hydrated: boolean;
 		mock: boolean;
 		conversations: Conversation[];
 		listFailed: boolean;
@@ -19,7 +20,7 @@
 		onReload: () => void;
 		onTheme: (value: string) => void;
 	};
-	let { user, mock, conversations, listFailed, theme, themePending, showThemes, onNavigate, onNewChat, onShare, onLogout, onReload, onTheme }: Props = $props();
+	let { user, hydrated, mock, conversations, listFailed, theme, themePending, showThemes, onNavigate, onNewChat, onShare, onLogout, onReload, onTheme }: Props = $props();
 	const prefs = getChatPreferences();
 	const themeId = $props.id();
 	let profile: HTMLDivElement;
@@ -59,7 +60,7 @@
 <nav aria-label="Chats" class="bg-base-200 text-base-content flex h-full min-h-0 w-full flex-col gap-4 p-3">
 	<a class="px-2 py-3 text-lg font-semibold" href={resolve('/chat/global')} onclick={onNavigate}>Banterbox</a>
 	{#if !mock}
-		<button type="button" class="btn btn-outline justify-start" onclick={onNewChat}><span aria-hidden="true">+</span> New Chat</button>
+		<button type="button" class="btn btn-outline justify-start" disabled={!hydrated} onclick={onNewChat}><span aria-hidden="true">+</span> New Chat</button>
 	{/if}
 	<div class="min-h-0 flex-1 overflow-y-auto">
 		<p class="mb-1 px-2 text-sm font-medium opacity-70">Active Chats</p>
@@ -75,14 +76,14 @@
 		</ul>
 		{#if listFailed}
 			<p class="px-2 text-sm" role="alert">Could not load direct messages.</p>
-			<button type="button" class="btn btn-ghost btn-sm" onclick={onReload}>Try again</button>
+			<button type="button" class="btn btn-ghost btn-sm" disabled={!hydrated} onclick={onReload}>Try again</button>
 		{/if}
 	</div>
 	<div bind:this={profile} class="relative w-full" onfocusout={event => {
 		if (event.relatedTarget instanceof Node && !profile.contains(event.relatedTarget)) profileOpen = false;
 	}}>
 		<button type="button" bind:this={profileButton} class="btn w-full justify-between" aria-label={user.displayName}
-			aria-expanded={profileOpen} onclick={() => profileOpen = !profileOpen}>
+			aria-expanded={profileOpen} disabled={!hydrated} onclick={() => profileOpen = !profileOpen}>
 			<span class="truncate">{user.displayName}</span><span aria-hidden="true">⌃</span>
 		</button>
 		{#if profileOpen}
