@@ -1,5 +1,5 @@
 import { error, type RequestEvent } from '@sveltejs/kit';
-import type { Message, TypingUser } from '#lib/types';
+import type { Message, TypingUser } from '#lib/types.ts';
 import { backend, mockMode, roomPath } from './backend.server';
 import { mockMessages, mockTypingUsers } from './mock.server';
 

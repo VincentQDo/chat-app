@@ -1,6 +1,6 @@
 import type { Handle } from '@sveltejs/kit/hooks';
-import { getSession } from '#lib/server/backend.server';
-import { themeSettings } from '#lib/server/theme.server';
+import { getSession } from '#lib/server/backend.server.ts';
+import { themeSettings } from '#lib/server/theme.server.ts';
 
 export const handle: Handle = async ({ event, resolve }) => {
   // Layout and room loads run concurrently and share one credential check per request.

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Message } from '#lib/types';
+import type { Message } from '#lib/types.ts';
 import { deliveryLabel, mergeMessages, messageLimit, ReceiptBuffer } from './messages.ts';
 
 function message(index: number): Message {

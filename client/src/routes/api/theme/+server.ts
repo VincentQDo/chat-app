@@ -1,6 +1,6 @@
 import { error } from '@sveltejs/kit';
-import { privateJson, readMutation } from '#lib/server/backend.server';
-import { themeCookie, themeSettings } from '#lib/server/theme.server';
+import { privateJson, readMutation } from '#lib/server/backend.server.ts';
+import { themeCookie, themeSettings } from '#lib/server/theme.server.ts';
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async event => {

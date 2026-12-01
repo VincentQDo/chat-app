@@ -1,4 +1,4 @@
-import type { AuthUser, Message, TypingUser } from '#lib/types';
+import type { AuthUser, Message, TypingUser } from '#lib/types.ts';
 import { mergeMessages, ReceiptBuffer } from './messages';
 
 interface RoomOptions {

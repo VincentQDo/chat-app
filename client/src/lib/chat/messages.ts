@@ -1,4 +1,4 @@
-import type { Message, MessageStatus } from '#lib/types';
+import type { Message, MessageStatus } from '#lib/types.ts';
 
 export const messageLimit = 200;
 export type Receipt = MessageStatus & { messageId: string };

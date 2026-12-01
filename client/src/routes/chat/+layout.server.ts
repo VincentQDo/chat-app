@@ -1,6 +1,6 @@
 import { redirect } from '@sveltejs/kit';
-import type { Conversation } from '#lib/types';
-import { backend } from '#lib/server/backend.server';
+import type { Conversation } from '#lib/types.ts';
+import { backend } from '#lib/server/backend.server.ts';
 import type { LayoutServerLoad } from './$types';
 
 export const load: LayoutServerLoad = async event => {

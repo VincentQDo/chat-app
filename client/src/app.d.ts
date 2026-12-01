@@ -1,4 +1,4 @@
-import type { Session } from '#lib/types';
+import type { Session } from '#lib/types.ts';
 
 declare global {
   namespace App {

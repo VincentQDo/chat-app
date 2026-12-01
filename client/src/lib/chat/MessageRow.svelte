@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { AuthUser, Message } from '#lib/types';
+  import type { AuthUser, Message } from '#lib/types.ts';
   import { deliveryLabel } from './messages';
 
   interface Props {

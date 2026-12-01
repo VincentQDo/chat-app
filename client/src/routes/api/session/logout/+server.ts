@@ -1,5 +1,5 @@
 import type { RequestHandler } from './$types';
-import { backend, clearSession, mockMode, readMutation, relay, sessionToken, setMockSession } from '#lib/server/backend.server';
+import { backend, clearSession, mockMode, readMutation, relay, sessionToken, setMockSession } from '#lib/server/backend.server.ts';
 
 export const POST: RequestHandler = async (event) => {
   await readMutation(event);

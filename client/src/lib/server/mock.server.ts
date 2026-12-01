@@ -1,4 +1,4 @@
-import type { AuthUser, Message } from "#lib/types";
+import type { AuthUser, Message } from "#lib/types.ts";
 
 export const mockCurrentUser: AuthUser = {
   id: "mock-user-alex",

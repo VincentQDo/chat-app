@@ -37,8 +37,6 @@
     "vite": "8.4.0"
   },
   "imports": {
-    "#lib/*.svelte": "./src/lib/*.svelte",
-    "#lib/*.ts": "./src/lib/*.ts",
-    "#lib/*": "./src/lib/*.ts"
+    "#lib/*": "./src/lib/*"
   }
 }

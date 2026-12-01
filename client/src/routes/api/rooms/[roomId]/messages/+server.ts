@@ -1,5 +1,5 @@
 import type { RequestHandler } from './$types';
-import { backend, relay, requireToken, roomPath } from '#lib/server/backend.server';
+import { backend, relay, requireToken, roomPath } from '#lib/server/backend.server.ts';
 
 export const GET: RequestHandler = async (event) => {
   requireToken(event);

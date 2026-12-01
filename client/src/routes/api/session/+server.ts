@@ -1,5 +1,5 @@
 import type { RequestHandler } from './$types';
-import { getSession, privateJson } from '#lib/server/backend.server';
+import { getSession, privateJson } from '#lib/server/backend.server.ts';
 
 export const GET: RequestHandler = async (event) => {
   const session = await getSession(event);

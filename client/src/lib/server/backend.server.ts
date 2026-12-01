@@ -1,7 +1,7 @@
 import { dev } from '$app/env';
 import { CHAT_API_URL, CHAT_MODE } from '$app/env/private';
 import { error, json, type RequestEvent } from '@sveltejs/kit';
-import type { Session } from '#lib/types';
+import type { Session } from '#lib/types.ts';
 import { mockCurrentUser } from './mock.server';
 
 const sessionCookie = 'chat_session';
