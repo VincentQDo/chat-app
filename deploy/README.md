@@ -155,4 +155,4 @@ Verify restored history before discarding the preserved files. The production ch
 
 ## Verify deployment changes
 
-Run `bash scripts/check-chart.sh` with Helm installed. It lints both profiles and checks that their backend resources match. CI also builds the images and tests the UI toggle and SQLite persistence in a disposable Kubernetes cluster. Playwright connects through port forwards to the deployed UI and API, joins as two guests, exchanges a message, and checks identity and history after refresh.
+Run `bash scripts/check-chart.sh` with Helm installed. It lints both profiles and checks that their backend resources match. CI also builds the images and tests the UI toggle and SQLite persistence in a disposable Kubernetes cluster. Playwright connects through loopback ports mapped to the deployed UI and API, joins as two guests, exchanges a message, and checks identity and history after refresh.
