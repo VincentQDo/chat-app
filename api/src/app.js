@@ -11,6 +11,7 @@ const host = process.env.HOST || "127.0.0.1";
 const port = Number(process.env.PORT || 8080);
 const provider = createAuthProvider({
   name: process.env.AUTH_PROVIDER,
+  databaseRequest,
   environment: process.env.NODE_ENV,
   host,
 });

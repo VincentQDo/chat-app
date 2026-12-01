@@ -58,6 +58,24 @@ jobs:
         run: kind load docker-image --name banterbox-ci local/banterbox-api:ci local/banterbox-database:ci local/banterbox-ui:ci
       - name: Verify SQLite persistence and switch UI profiles
         run: bash scripts/check-deployment.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Install browser test dependencies
+        run: |
+          npm ci
+          npm --prefix client ci
+          npx playwright install --with-deps chromium --only-shell
+      - name: Exchange messages through the deployed UI and API
+        run: |
+          kubectl -n banterbox-ci port-forward svc/banterbox-api 8320:8080 &
+          api_pid=$!
+          kubectl -n banterbox-ci port-forward svc/banterbox-ui 3320:3000 &
+          ui_pid=$!
+          trap 'kill "$api_pid" "$ui_pid" || true' EXIT
+          curl --fail --retry 10 --retry-connrefused http://127.0.0.1:8320/health
+          curl --fail --retry 10 --retry-connrefused http://127.0.0.1:3320/signin > /dev/null
+          TEST_DEPLOYED=1 npm run test:browser
       - name: Show workloads on failure
         if: failure()
         run: |

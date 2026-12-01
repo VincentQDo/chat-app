@@ -11,7 +11,7 @@ export default defineConfig({
   timeout: 60000,
   reporter: "list",
   use: { baseURL, trace: "retain-on-failure" },
-  webServer: {
+  webServer: process.env.TEST_DEPLOYED === "1" ? undefined : {
     command: "npm run dev:live -- --temp-db",
     url: `${baseURL}/signin`,
     timeout: 90000,

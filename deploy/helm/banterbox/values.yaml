@@ -10,7 +10,7 @@ api:
   replicas: 1
   clientOrigins: []
   auth:
-    provider: ""
+    provider: guest
     existingSecret: ""
   resources:
     requests:

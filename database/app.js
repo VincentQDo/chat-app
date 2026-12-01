@@ -1,6 +1,7 @@
 import express from "express";
 import { initializeDatabase } from "./db/database.js";
 import messageRouter from "./routes/messages.js";
+import guestSessions from "./routes/guest-sessions.js";
 
 const app = express();
 const port = Number(process.env.PORT || 8000);
@@ -19,6 +20,7 @@ app.use((req, res, next) => {
 
 app.use(express.json());
 app.get("/health", (_req, res) => res.sendStatus(200));
+app.use("/guest-sessions", guestSessions);
 app.use("/messages", messageRouter);
 app.use((error, _req, res, _next) => {
   if (error.status >= 400 && error.status < 500) {

@@ -26,7 +26,7 @@ The self-hosted UI reads its public API URL when serving a page. Helm derives it
 
 ## 3. Configure the release
 
-**Live posting requires a follow-up application change.** Add a production implementation to the [auth provider factory](../api/src/auth/provider.js), publish an API image that includes it, and set `api.auth.provider` to its name. The chart rejects the loopback stub for a running API. If the provider needs credentials, create a separate Kubernetes Secret and set `api.auth.existingSecret` to its name.
+The chart starts one API replica in guest mode. Visitors choose a username. SQLite keeps guest sessions on the same persistent volume as chat history.
 
 From the repository root, copy the machine values template, then provision the namespace and shared API key once:
 
@@ -41,7 +41,7 @@ kubectl -n banterbox create secret generic banterbox-api-key --from-file=API_KEY
 rm -f -- "$key_file"
 ```
 
-Edit `deploy/values/machine.yaml` with your API and UI hostnames, TLS settings, image references, storage, and provider name. Set `api.clientOrigins` to the exact UI origin, including the protocol. During cutover, add the destination's exact preview origin if you need to test before moving the domain. For private images, create a registry pull Secret in the same namespace and reference it via `imagePullSecrets`. [Kubernetes registry Secrets](https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/)
+Edit `deploy/values/machine.yaml` with your API and UI hostnames, TLS settings, image references, and storage. Set `api.clientOrigins` to the exact UI origin, including the protocol. During cutover, add the destination's exact preview origin if you need to test before moving the domain. For private images, create a registry pull Secret in the same namespace and reference it via `imagePullSecrets`. [Kubernetes registry Secrets](https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/)
 
 The chart creates a SQLite volume claim with retention enabled. To manage it separately, create a writable `ReadWriteOnce` claim and set `database.persistence.existingClaim`. The database process runs as UID and GID 1000. The volume must be writable by that user. Keep the claim name and storage settings fixed when flipping UI profiles. If there is history to import, restore a SQLite backup onto the claim during maintenance before serving traffic.
 
@@ -54,7 +54,7 @@ helm upgrade --install banterbox deploy/helm/banterbox --namespace banterbox \
   -f deploy/values/machine.yaml -f deploy/values/self-hosted.yaml --wait --timeout 5m
 ```
 
-To move the UI to Vercel, configure the project root as `client`, set `NEXT_PUBLIC_CLIENT_MODE=live`, and set `NEXT_PUBLIC_API_URL` to the same public HTTPS API URL. Use the deployment's preview address to verify sign-in and live messages, then move the UI hostname to Vercel. Change only the last values file in the Helm command:
+To move the UI to Vercel, configure the project root as `client`, set `NEXT_PUBLIC_CLIENT_MODE=live`, and set `NEXT_PUBLIC_API_URL` to the same public HTTPS API URL. Use the deployment's preview address to verify guest posting, then move the UI hostname to Vercel. Change only the last values file in the Helm command:
 
 ```bash
 helm upgrade --install banterbox deploy/helm/banterbox --namespace banterbox \
@@ -71,7 +71,7 @@ helm -n banterbox history banterbox
 curl -fsS https://api.example.com/health
 ```
 
-Sign in from two browser profiles, exchange a message, verify the read receipt, and reload to confirm history. If an application rollout fails, use `helm rollback banterbox REVISION --namespace banterbox --wait`. Helm rollback reverts workloads and configuration. SQLite migrations may require restoring a compatible backup before rolling back the database image.
+Join with a username from each of two browser profiles, exchange a message, verify the read receipt, and reload to confirm history. If an application rollout fails, use `helm rollback banterbox REVISION --namespace banterbox --wait`. Helm rollback reverts workloads and configuration. SQLite migrations may require restoring a compatible backup before rolling back the database image.
 
 ## SQLite backup and restore
 
@@ -146,4 +146,4 @@ Verify restored history before discarding the preserved files. The production ch
 
 ## Verify deployment changes
 
-Run `bash scripts/check-chart.sh` with Helm installed. It lints both profiles and checks that their backend resources match. CI also builds the images and tests the UI toggle and SQLite persistence in a disposable Kubernetes cluster. That cluster test scales the API to zero while production auth is pending. The existing Playwright check exercises auth and live messages using the local stub.
+Run `bash scripts/check-chart.sh` with Helm installed. It lints both profiles and checks that their backend resources match. CI also builds the images and tests the UI toggle and SQLite persistence in a disposable Kubernetes cluster. Playwright connects through port forwards to the deployed UI and API, joins as two guests, exchanges a message, and checks identity and history after refresh.
