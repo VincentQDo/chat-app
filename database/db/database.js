@@ -140,7 +140,7 @@ function parseHistoryPage(limit, offset, cursor) {
   return page;
 }
 
-export async function getAllMessages(limit = 100, offset = 0, roomId = null, cursor) {
+export async function getAllMessages(limit = 100, offset = 0, roomId = null, cursor, viewerId = null) {
   const page = parseHistoryPage(limit, offset, cursor);
   return new Promise((resolve, reject) => {
     const params = [];
@@ -175,9 +175,11 @@ export async function getAllMessages(limit = 100, offset = 0, roomId = null, cur
       // Batch fetch all statuses for the returned messages in one query
       const messageIds = msgs.map((r) => r.messageId);
       const placeholders = messageIds.map(() => "?").join(",");
-      const statusSql = `SELECT s.messageId, s.userId, s.status, s.updatedAt, u.displayName FROM message_status s LEFT JOIN users u ON u.userId = s.userId WHERE s.messageId IN (${placeholders})`;
+      const statusSql = `SELECT s.messageId, s.userId, s.status, s.updatedAt, u.displayName FROM message_status s JOIN messages m ON m.messageId = s.messageId
+        LEFT JOIN users u ON u.userId = s.userId
+        WHERE s.messageId IN (${placeholders}) AND (m.userId = ? OR s.userId = ?)`;
 
-      db.all(statusSql, messageIds, (statusErr, statusRows) => {
+      db.all(statusSql, [...messageIds, viewerId, viewerId], (statusErr, statusRows) => {
         if (statusErr) {
           console.error("Failed to fetch message statuses:", statusErr);
           // Fallback: return raw message rows
@@ -351,7 +353,8 @@ export function markMessagesAsReadPrepared(statuses, roomId = null) {
       ))
     ON CONFLICT(messageId, userId) DO UPDATE
     SET status = excluded.status, updatedAt = excluded.updatedAt
-    RETURNING messageId, userId, status, updatedAt
+    RETURNING messageId, userId, status, updatedAt,
+      (SELECT userId FROM messages WHERE messages.messageId = message_status.messageId) AS authorId
   `;
   return new Promise((resolve, reject) => {
     db.all(sql, [...values, updatedAt, roomId ?? "global"], (error, saved) => {
