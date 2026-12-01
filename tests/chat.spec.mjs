@@ -18,6 +18,10 @@ test("guests exchange messages and receipts over the UI origin, then revoke the 
   try {
     const [first, second] = await Promise.all([joinGuest(alex, "Alex Rivera"), joinGuest(maya, "Maya Chen")]);
     expect(first.user.id).not.toBe(second.user.id);
+    const publicId = await request.get("/api/session", { headers: { Cookie: `chat_session=${first.user.id}` } });
+    expect(publicId.status()).toBe(401);
+    const blankName = await request.post("/api/session/guest", { headers: sameOrigin, data: { username: "   " } });
+    expect(blankName.status()).toBe(400);
     const message = "Hello Maya from the chat smoke test";
     await sendMessage(alex, message);
     await expect(maya.getByText(message, { exact: true })).toBeVisible();

@@ -37,6 +37,10 @@ jobs:
           test -s client/.vercel/output/config.json
       - run: npx playwright install --with-deps chromium --only-shell
       - run: npm run test:browser
+      - name: Verify frontend-only mock mode
+        env:
+          TEST_MOCK: "1"
+        run: npm run test:browser
       - name: Verify host-managed theme settings
         env:
           THEME_SWITCHER_ENABLED: "false"
