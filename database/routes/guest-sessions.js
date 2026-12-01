@@ -6,6 +6,17 @@ import { promisify } from "node:util";
 
 const get = promisify(db.get.bind(db));
 const router = Router();
+const run = promisify(db.run.bind(db));
+router.post("/presence", async (req, res) => {
+  if (req.body.reset === true) {
+    await run("UPDATE users SET isOnline = 0, lastSeen = ? WHERE isOnline = 1", Date.now());
+  } else {
+    const { id, online } = req.body;
+    if (typeof id !== "string" || typeof online !== "boolean") return res.sendStatus(400);
+    await run("UPDATE users SET isOnline = ?, lastSeen = ? WHERE userId = ?", Number(online), Date.now(), id);
+  }
+  res.sendStatus(204);
+});
 
 router.post("/receipt-preference", async (req, res) => {
   const { userId, enabled } = req.body;
