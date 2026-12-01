@@ -60,7 +60,7 @@ test("guests exchange messages and receipts over the UI origin, then revoke the 
   }
 });
 
-test("legacy guests retain their identity and DMs after an interrupted cookie migration", async ({ page, request }) => {
+test("legacy guests retain their identity and DMs after an interrupted cookie migration", async ({ browser, request }) => {
   const oldGuest = async username => {
     const response = await request.post(`${apiUrl}/auth/guest`, { data: { username } });
     expect(response.status()).toBe(201);
@@ -73,23 +73,31 @@ test("legacy guests retain their identity and DMs after an interrupted cookie mi
   expect(created.ok()).toBe(true);
   const { roomId } = await created.json();
 
-  await page.goto("/signin");
-  await page.evaluate(({ id, token }) => localStorage.setItem("chat.guest", JSON.stringify({ id, token })), {
-    id: guest.user.id, token: guest.token,
+  const page = await browser.newPage({
+    storageState: {
+      cookies: [],
+      origins: [{ origin: appOrigin, localStorage: [
+        { name: "chat.guest", value: JSON.stringify({ id: guest.user.id, token: guest.token }) }
+      ] }]
+    }
   });
-  await page.route("**/api/session/exchange", route => route.fulfill({ status: 503 }));
-  await page.goto(`/chat/dm/${roomId}`);
-  await expect(page.getByText("Could not check your session.", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Join chat" })).toHaveCount(0);
-  expect(await page.evaluate(() => Boolean(localStorage.getItem("chat.guest")))).toBe(true);
-  await page.unroute("**/api/session/exchange");
-  await page.getByRole("button", { name: "Try again" }).click();
-  await expect(page.getByRole("heading", { name: "Old friend" })).toBeVisible();
-  expect(await page.evaluate(() => localStorage.getItem("chat.guest"))).toBeNull();
-  await sessionCookie(page.context());
-  await page.reload();
-  await expect(page.getByRole("heading", { name: "Old friend" })).toBeVisible();
-  expect((await (await page.request.get("/api/session")).json()).user.id).toBe(guest.user.id);
+  try {
+    await page.route("**/api/session/exchange", route => route.fulfill({ status: 503 }));
+    await page.goto(`/chat/dm/${roomId}`);
+    await expect(page.getByText("Could not check your session.", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Join chat" })).toHaveCount(0);
+    expect(await page.evaluate(() => Boolean(localStorage.getItem("chat.guest")))).toBe(true);
+    await page.unroute("**/api/session/exchange");
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(page.getByRole("heading", { name: "Old friend" })).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem("chat.guest"))).toBeNull();
+    await sessionCookie(page.context());
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Old friend" })).toBeVisible();
+    expect((await (await page.request.get("/api/session")).json()).user.id).toBe(guest.user.id);
+  } finally {
+    await page.close();
+  }
 });
 
 test("a new guest can join with storage writes blocked and cross-origin logout is rejected", async ({ page }) => {
