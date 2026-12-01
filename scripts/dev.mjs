@@ -164,12 +164,12 @@ try {
     await waitFor(`${apiUrl}/health`);
   }
 
-  run("client", "client", ["node_modules/next/dist/bin/next", "dev", "--hostname", host, "--port", String(clientPort)], {
-    NEXT_PUBLIC_CLIENT_MODE: live ? "live" : "mock",
-    NEXT_PUBLIC_API_URL: apiUrl,
+  run("client", "client", ["node_modules/vite/bin/vite.js", "dev", "--host", host, "--port", String(clientPort), "--strictPort"], {
+    CHAT_MODE: live ? "live" : "mock",
+    CHAT_API_URL: apiUrl,
   });
   await waitFor(`${clientUrl}/chat/global`);
-  console.log(`[dev] Ready at ${clientUrl}/chat/global (${live ? "local auth" : "mock"})`);
+  console.log(`[dev] Ready at ${clientUrl}/chat/global (${live ? "live" : "mock"})`);
 } catch (error) {
   if (!stopping) {
     console.error(`[dev] ${error.message}`);

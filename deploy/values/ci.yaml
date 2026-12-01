@@ -18,7 +18,8 @@ database:
   persistence:
     storageClass: standard
 ui:
-  publicApiUrl: http://127.0.0.1:8320
+  # Browser tests POST forms through this port forward.
+  origin: http://127.0.0.1:3320
   image:
     repository: local/banterbox-ui
     tag: ci
