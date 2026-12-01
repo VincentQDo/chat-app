@@ -45,6 +45,13 @@ Edit `deploy/values/machine.yaml` with your API and UI hostnames, TLS settings, 
 
 The chart creates a SQLite volume claim with retention enabled. To manage it separately, create a writable `ReadWriteOnce` claim and set `database.persistence.existingClaim`. The database process runs as UID and GID 1000. The volume must be writable by that user. Keep the claim name and storage settings fixed when flipping UI profiles. If there is history to import, restore a SQLite backup onto the claim during maintenance before serving traffic.
 
+## Upgrading an existing Next.js deployment
+
+1. Record the currently deployed image digests and values. Upgrade **only the API image** first, using the existing chart revision and current UI configuration. The updated API accepts the existing Socket.IO client and adds the commands used by SvelteKit. This migration uses the existing database schema and volume.
+2. Deploy the SvelteKit UI to a preview or staging origin connected to the updated API. Use two browser profiles to verify joining, live messages, DMs and history after refresh. To test identity migration, start with a disposable legacy session at the same staging origin before switching its UI. A preview on a different origin has its own browser storage.
+3. After those checks pass, deploy the SvelteKit chart/UI or promote the tested external build to the existing production UI origin. At that origin the new UI exchanges a returning guest’s stored token for an HttpOnly cookie. Newly joining guests also use cookies.
+4. For rollback after cutover, keep the compatible API running and redeploy a known-good **cookie-compatible UI** at the same origin. Use the retained SvelteKit image digest or Vercel deployment. The old Next.js build cannot resume guests with only the HttpOnly cookie. During the first cutover, keep the tested SvelteKit build available and fix forward if necessary. Keep the session token out of browser-readable storage during recovery.
+
 ## 4. Install and switch profiles
 
 Keep the release name and namespace the same for both modes. Use `self-hosted` first to run all three services:
@@ -73,7 +80,7 @@ helm -n banterbox history banterbox
 curl -fsS https://chat.example.com/signin > /dev/null
 ```
 
-Join with a username from each of two browser profiles, exchange a message, verify the read receipt, and reload to confirm history. If an application rollout fails, use `helm rollback banterbox REVISION --namespace banterbox --wait`. Helm rollback reverts workloads and configuration. SQLite migrations may require restoring a compatible backup before rolling back the database image.
+Join with a username from each of two browser profiles, exchange a message, verify the read receipt, and reload to confirm history. For a rollback within compatible SvelteKit releases, use `helm rollback banterbox REVISION --namespace banterbox --wait` after verifying the target UI and API support the current guest sessions. Helm rollback reverts workloads and configuration. SQLite migrations may require restoring a compatible backup before rolling back the database image.
 
 ## SQLite backup and restore
 
