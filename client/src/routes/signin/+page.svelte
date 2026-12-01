@@ -68,7 +68,7 @@
 
 	async function join(event: SubmitEvent) {
 		event.preventDefault();
-		if (pending) return;
+		if (checking || failed || data.sessionError || pending) return;
 		pending = true;
 		error = '';
 		try {
@@ -88,18 +88,16 @@
 </script>
 
 <main class="mx-auto flex min-h-dvh w-full max-w-sm flex-col justify-center gap-5 p-6">
-	{#if failed}
+	{#if data.sessionError || failed}
 		<p role="alert">Could not check your session.</p>
-		<button class="btn" onclick={() => checkSession()}>Try again</button>
-	{:else if checking}
-		<p role="status">Checking session…</p>
+		<button class="btn" disabled={checking} onclick={() => checkSession()}>Try again</button>
 	{:else}
 		<h1 class="text-3xl font-bold">Join the chat</h1>
 		<form class="grid gap-4" onsubmit={join}>
 			{#if error}<p class="text-error" role="alert">{error}</p>{/if}
 			<label for="username" class="font-medium">Username</label>
 			<input class="input w-full" id="username" name="username" autocomplete="nickname" maxlength="40" bind:value={username} required />
-			<button class="btn btn-primary" disabled={pending}>{pending ? 'Joining…' : 'Join chat'}</button>
+			<button class="btn btn-primary" disabled={checking || pending}>{pending ? 'Joining…' : 'Join chat'}</button>
 		</form>
 	{/if}
 </main>
