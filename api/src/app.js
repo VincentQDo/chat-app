@@ -1,5 +1,6 @@
 import { historyQuery } from "./history.js";
 import express from "express";
+import { createPresence } from "./presence.js";
 import cors from "cors";
 import { createServer } from "node:http";
 import { chatChannel, roomCommands, RoomCommandError } from "./room-commands.js";
@@ -88,10 +89,24 @@ function requestedRoom(data) {
     ? roomId : null;
 }
 
+async function writePresence(body) {
+  const response = await databaseRequest("/guest-sessions/presence", { method: "POST", body });
+  if (!response.ok) throw new Error("Could not persist presence");
+}
+
+const presence = createPresence((id, online) => writePresence({ id, online }), async (user, online) => {
+  const response = await databaseRequest("/conversations?" + new URLSearchParams({ userId: user.id }));
+  if (!response.ok) throw new Error("Could not load presence recipients");
+  for (const { roomId } of await response.json()) {
+    io.to(chatChannel(roomId)).emit("presence", { id: user.id, online });
+  }
+});
+
 const bindRoomCommands = roomCommands(io, databaseRequest);
 io.on("connection", (socket) => {
   const { user } = socket.data.session;
   socket.join(guestChannel(user.id));
+  socket.once("disconnect", presence.connect(user));
   const commands = bindRoomCommands(socket);
   socket.data.commands = commands;
 
@@ -140,4 +155,11 @@ io.on("connection", (socket) => {
   socket.on("error", (error) => console.error("[api] Socket error", error.message));
 });
 
+// Reconcile the previous process's sockets before accepting connections.
+if (process.env.AUTH_PROVIDER === "guest") {
+  while (true) {
+    try { await writePresence({ reset: true }); break; }
+    catch { await new Promise(resolve => setTimeout(resolve, 1000)); }
+  }
+}
 server.listen(port, host, () => console.log(`Listening on http://${host}:${port}`));
