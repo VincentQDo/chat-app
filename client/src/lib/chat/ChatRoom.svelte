@@ -35,6 +35,7 @@
     });
     resize.observe(transcript);
     return () => {
+      observer?.disconnect();
       resize.disconnect();
       room.dispose();
     };
@@ -51,8 +52,20 @@
     if (anchor?.isConnected && position !== undefined) scroller.scrollTop += anchor.getBoundingClientRect().top - position;
   }
 
+  let observer: IntersectionObserver | undefined;
+  function observeRow(element: HTMLElement) {
+    observer ??= new IntersectionObserver(entries => {
+      for (const entry of entries) room.visibility((entry.target as HTMLElement).dataset.id!, entry.isIntersecting);
+    }, { root: scroller });
+    observer.observe(element);
+    return () => {
+      observer?.unobserve(element);
+      room.visibility(element.dataset.id!, false);
+    };
+  }
+
   function syncFocus() {
-    room.focus(!document.hidden && document.hasFocus() && document.activeElement === editor);
+    room.focus(!document.hidden && document.hasFocus());
   }
 
   async function send(event?: SubmitEvent) {
@@ -90,7 +103,7 @@
     <div bind:this={transcript} class="mx-auto w-full max-w-4xl">
       {#if room.earlier}<button class="btn btn-sm" disabled={room.paging} onclick={() => loadPage('before')}>Load earlier</button>{/if}
       {#each room.messages as message (message.messageId)}
-        <MessageRow {message} user={room.options.user} compact={preferences.compact} {clock} />
+        <div data-id={message.messageId} {@attach observeRow}><MessageRow {message} user={room.options.user} compact={preferences.compact} {clock} /></div>
       {/each}
       {#if room.newer}<button class="btn btn-sm" disabled={room.paging} onclick={() => loadPage('after')}>Load newer</button>{/if}
       {#if room.pending}
@@ -104,6 +117,10 @@
   </div>
   <footer class="shrink-0 border-t border-base-300 bg-base-100 p-3 sm:px-6">
     <div class="mx-auto w-full max-w-4xl">
+      {#if !options.mock}
+        <label class="label text-xs"><input class="checkbox checkbox-xs" type="checkbox" checked={room.receiptsEnabled === true}
+          disabled={!room.ready || room.receiptsEnabled === null} onchange={e => room.preference(e.currentTarget.checked)} /> Send read receipts</label>
+      {/if}
       {#if room.historyError}
         <p role="status" class="mb-2 text-sm">Message history is unavailable.
           <button class="link" onclick={() => room.refreshHistory()}>Retry</button>

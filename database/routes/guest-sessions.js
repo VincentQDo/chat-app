@@ -1,7 +1,22 @@
 import { Router } from "express";
 import { createGuestSession, resolveGuestSession, revokeGuestSession } from "../db/guest-sessions.js";
 
+import db from "../db/database.js";
+import { promisify } from "node:util";
+
+const get = promisify(db.get.bind(db));
 const router = Router();
+
+router.post("/receipt-preference", async (req, res) => {
+  const { userId, enabled } = req.body;
+  if (typeof userId !== "string" || (enabled !== undefined && typeof enabled !== "boolean")) return res.sendStatus(400);
+  const row = enabled === undefined
+    ? await get("SELECT sendReadReceipts FROM users WHERE userId = ?", userId)
+    : await get("UPDATE users SET sendReadReceipts = ? WHERE userId = ? RETURNING sendReadReceipts", Number(enabled), userId);
+  if (!row) return res.sendStatus(404);
+  res.json({ enabled: Boolean(row.sendReadReceipts) });
+});
+
 
 router.post("/", async (req, res) => {
   const username = req.body?.username;

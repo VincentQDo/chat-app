@@ -140,7 +140,7 @@ function parseHistoryPage(limit, offset, cursor) {
   return page;
 }
 
-export async function getAllMessages(limit = 100, offset = 0, roomId = null, cursor) {
+export async function getAllMessages(limit = 100, offset = 0, roomId = null, cursor, viewerId = null) {
   const page = parseHistoryPage(limit, offset, cursor);
   return new Promise((resolve, reject) => {
     const params = [];
@@ -175,9 +175,11 @@ export async function getAllMessages(limit = 100, offset = 0, roomId = null, cur
       // Batch fetch all statuses for the returned messages in one query
       const messageIds = msgs.map((r) => r.messageId);
       const placeholders = messageIds.map(() => "?").join(",");
-      const statusSql = `SELECT messageId, userId, status, updatedAt FROM message_status WHERE messageId IN (${placeholders})`;
+      const statusSql = `SELECT s.messageId, s.userId, s.status, s.updatedAt, u.displayName FROM message_status s JOIN messages m ON m.messageId = s.messageId
+        LEFT JOIN users u ON u.userId = s.userId
+        WHERE s.messageId IN (${placeholders}) AND (m.userId = ? OR s.userId = ?)`;
 
-      db.all(statusSql, messageIds, (statusErr, statusRows) => {
+      db.all(statusSql, [...messageIds, viewerId, viewerId], (statusErr, statusRows) => {
         if (statusErr) {
           console.error("Failed to fetch message statuses:", statusErr);
           // Fallback: return raw message rows
@@ -189,7 +191,7 @@ export async function getAllMessages(limit = 100, offset = 0, roomId = null, cur
         const statusMap = new Map();
         for (const s of statusRows || []) {
           if (!statusMap.has(s.messageId)) statusMap.set(s.messageId, []);
-          statusMap.get(s.messageId).push({ userId: s.userId, status: s.status, updatedAt: s.updatedAt });
+          statusMap.get(s.messageId).push({ userId: s.userId, displayName: s.displayName, status: s.status, updatedAt: s.updatedAt });
         }
 
         // Combine
@@ -344,13 +346,15 @@ export function markMessagesAsReadPrepared(statuses, roomId = null) {
     SELECT receipts.messageId, receipts.userId, receipts.status, ?
     FROM receipts JOIN messages ON messages.messageId = receipts.messageId
     WHERE messages.roomId = ?
+      AND EXISTS (SELECT 1 FROM users WHERE users.userId = receipts.userId AND users.sendReadReceipts = 1)
       AND (messages.roomId = 'global' OR EXISTS (
         SELECT 1 FROM room_members AS member
         WHERE member.roomId = messages.roomId AND member.userId = receipts.userId
       ))
     ON CONFLICT(messageId, userId) DO UPDATE
     SET status = excluded.status, updatedAt = excluded.updatedAt
-    RETURNING messageId, userId, status, updatedAt
+    RETURNING messageId, userId, status, updatedAt,
+      (SELECT userId FROM messages WHERE messages.messageId = message_status.messageId) AS authorId
   `;
   return new Promise((resolve, reject) => {
     db.all(sql, [...values, updatedAt, roomId ?? "global"], (error, saved) => {

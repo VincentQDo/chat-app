@@ -1,3 +1,4 @@
+import { deliverReads } from "./receipt-delivery.js";
 import { randomUUID } from "node:crypto";
 
 export const chatChannel = (roomId) => `chat:${roomId}`;
@@ -48,6 +49,16 @@ export function roomCommands(io, databaseRequest) {
         case "typing:stop":
           stopTyping(roomId);
           return;
+        case "receipt-preference": {
+          if (data.enabled !== undefined && typeof data.enabled !== "boolean") throw new RoomCommandError(400, "Expected a boolean preference.");
+          const response = await databaseRequest("/guest-sessions/receipt-preference", {
+            method: "POST", body: { userId: user.id, enabled: data.enabled }
+          });
+          if (!response.ok) throw new RoomCommandError(503, "Preference unavailable");
+          const preference = await response.json();
+          if (data.enabled !== undefined) io.to(`guest:${user.id}`).emit("receipt-preference", preference);
+          return preference;
+        }
         case "read": {
           if (!Array.isArray(data.statuses)) throw new RoomCommandError(400, "Expected message receipts.");
           const ids = new Set(data.statuses.slice(0, 100).map(status => status?.messageId));
@@ -56,9 +67,8 @@ export function roomCommands(io, databaseRequest) {
           if (!statuses.length) return;
           const response = await databaseRequest("/messages/status", { method: "PATCH", body: { statuses, roomId } });
           if (!response.ok) throw new Error("Could not save receipts");
-          const saved = await response.json();
-          io.to(chatChannel(roomId)).emit("read", { roomId, success: { statuses: saved } });
-          return;
+          const saved = deliverReads(io, roomId, user, await response.json());
+          return { statuses: saved };
         }
         case "message": {
           const content = data.content;
@@ -76,7 +86,7 @@ export function roomCommands(io, databaseRequest) {
           if (!response.ok) throw new Error("Could not save the message");
           const message = await response.json();
           const result = { roomId, error: null, message };
-          socket.to(chatChannel(roomId)).emit("message", result);
+          socket.to(chatChannel(roomId)).emit("message", { ...result, message: { ...message, statuses: [] } });
           socket.emit("delivered", {
             roomId,
             success: { statuses: message.statuses.map(status => ({ ...status, messageId: message.messageId })) },

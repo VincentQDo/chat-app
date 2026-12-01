@@ -55,7 +55,7 @@ app.use("/conversations", requireSession(provider), conversationsRouter(database
 }));
 
 app.get("/globalmessages", requireSession(provider), asyncHandler(async (req, res) => {
-  const query = historyQuery(req.query, { roomId: "global" });
+  const query = historyQuery(req.query, { roomId: "global", userId: res.locals.session.user.id });
   const response = await databaseRequest("/messages?" + query);
   if (response.status === 400) return res.sendStatus(400);
   if (!response.ok) throw new Error("Failed to fetch history");
