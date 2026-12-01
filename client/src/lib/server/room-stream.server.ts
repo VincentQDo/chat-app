@@ -46,7 +46,7 @@ export async function roomStream(event: RequestEvent, roomId: string): Promise<R
     cancel: dispose
   });
 
-  for (const name of ['message', 'read', 'delivered', 'typing:start', 'typing:stop', 'receipt-preference', 'conversations:changed']) {
+  for (const name of ['message', 'read', 'delivered', 'typing:start', 'typing:stop', 'receipt-preference', 'room:joined', 'room:left', 'presence', 'conversations:changed']) {
     socket.on(name, (data: unknown) => { if (joined) emit(name, data); });
   }
   socket.on('session:ended', () => {
@@ -60,7 +60,7 @@ export async function roomStream(event: RequestEvent, roomId: string): Promise<R
   });
   socket.on('disconnect', close);
   socket.on('connect', () => {
-    socket.timeout(8000).emit('join:room', { roomId }, (err: Error | null, result?: { error: string | null }) => {
+    socket.timeout(8000).emit('join:room', { roomId }, (err: Error | null, result?: { error: string | null; members?: unknown[] }) => {
       if (closed) return;
       if (err || !result || result.error) {
         finishHandshake(result?.error === 'Chat room unavailable' ? 404 : 503);
@@ -68,7 +68,7 @@ export async function roomStream(event: RequestEvent, roomId: string): Promise<R
         return;
       }
       joined = true;
-      emit('ready', { streamId: socket.id });
+      emit('ready', { streamId: socket.id, members: result.members ?? [] });
       heartbeat = setInterval(() => write(': keepalive\n\n'), 15000);
       finishHandshake(200);
     });

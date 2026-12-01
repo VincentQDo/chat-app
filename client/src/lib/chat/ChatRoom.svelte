@@ -14,6 +14,9 @@
   let scroller: HTMLDivElement;
   let transcript: HTMLDivElement;
   let editor: HTMLTextAreaElement;
+  let roster = $state<HTMLDialogElement>();
+  const present = $derived(room.members.filter(member => member.present).length);
+  const online = $derived(new Set(room.members.filter(user => user.online).map(user => user.id)));
   let followMessages = true;
 
   const typingText = $derived.by(() => {
@@ -96,6 +99,22 @@
 <svelte:window onfocus={syncFocus} onblur={() => room.focus(false)} />
 
 <div class="flex min-h-0 flex-1 flex-col">
+  {#if !options.mock}
+    {#snippet members()}
+      <ul class="max-h-56 overflow-y-auto">{#each room.members as member (member.id)}
+        <li>{member.displayName} · {member.online ? 'Online' : 'Offline'}</li>
+      {/each}</ul>
+    {/snippet}
+    <div class="flex justify-end px-3">
+      <details class="hidden sm:block"><summary class="btn btn-ghost btn-sm">{present} in room</summary>{@render members()}</details>
+      <button class="btn btn-ghost btn-sm sm:hidden" disabled={!room.ready} onclick={() => roster?.showModal()}>{present} in room</button>
+    </div>
+    <dialog bind:this={roster} class="modal modal-bottom" aria-label="Room members">
+      <div class="modal-box"><h2 class="font-bold">Room members</h2>{@render members()}
+        <form method="dialog"><button class="btn">Close</button></form>
+      </div>
+    </dialog>
+  {/if}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex (keyboard users can scroll the transcript) -->
   <div bind:this={scroller} role="log" aria-label="Message history" aria-live="off" tabindex="0"
     class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-6"
@@ -103,7 +122,7 @@
     <div bind:this={transcript} class="mx-auto w-full max-w-4xl">
       {#if room.earlier}<button class="btn btn-sm" disabled={room.paging} onclick={() => loadPage('before')}>Load earlier</button>{/if}
       {#each room.messages as message (message.messageId)}
-        <div data-id={message.messageId} {@attach observeRow}><MessageRow {message} user={room.options.user} compact={preferences.compact} {clock} /></div>
+        <div data-id={message.messageId} {@attach observeRow}><MessageRow {message} online={online.has(message.userId)} user={room.options.user} compact={preferences.compact} {clock} /></div>
       {/each}
       {#if room.newer}<button class="btn btn-sm" disabled={room.paging} onclick={() => loadPage('after')}>Load newer</button>{/if}
       {#if room.pending}

@@ -116,6 +116,17 @@ io.on("connection", (socket) => {
 
   broadcastPresence("userConnected");
 
+  function announceDeparture(channel) {
+    const others = io.sockets.adapter.rooms.get(channel) ?? [];
+    for (const socketId of others) {
+      if (socketId !== socket.id && io.sockets.sockets.get(socketId)?.data.session.user.id === user.id) return;
+    }
+    socket.to(channel).emit("room:left", { id: user.id });
+  }
+  socket.on("disconnecting", () => {
+    for (const channel of socket.rooms) if (channel.startsWith("chat:")) announceDeparture(channel);
+  });
+
   socket.on("join:room", async (data, ack) => {
     const roomId = requestedRoom(data);
     const reply = typeof ack === "function" ? ack : () => {};
@@ -124,8 +135,27 @@ io.on("connection", (socket) => {
       if (!await canJoinRoom(databaseRequest, roomId, user.id)) {
         return reply({ error: "Chat room unavailable" });
       }
-      await socket.join(chatChannel(roomId));
-      reply({ error: null });
+      let participants = [user];
+      if (roomId !== "global") {
+        const result = await databaseRequest(`/conversations/${roomId}?` + new URLSearchParams({ userId: user.id }));
+        if (!result.ok) return reply({ error: "Chat room unavailable" });
+        participants.push((await result.json()).peer);
+      }
+      if (!socket.connected) return;
+      const channel = chatChannel(roomId);
+      await socket.join(channel);
+      if (roomId === "global") {
+        const members = new Map();
+        for (const id of io.sockets.adapter.rooms.get(channel) ?? []) {
+          const guest = io.sockets.sockets.get(id)?.data.session.user;
+          if (guest) members.set(guest.id, guest);
+        }
+        participants = [...members.values()];
+      }
+      const present = new Set([...io.sockets.adapter.rooms.get(channel)].map(id => io.sockets.sockets.get(id)?.data.session.user.id));
+      const member = ({ id, displayName }) => ({ id, displayName, online: presence.online(id), present: present.has(id) });
+      reply({ error: null, members: participants.map(member) });
+      socket.to(channel).emit("room:joined", member(user));
     } catch {
       reply({ error: "Could not join the chat" });
     }
@@ -135,6 +165,7 @@ io.on("connection", (socket) => {
     const roomId = requestedRoom(data);
     if (!roomId) return;
     commands.stopTyping(roomId);
+    if (socket.rooms.has(chatChannel(roomId))) announceDeparture(chatChannel(roomId));
     socket.leave(chatChannel(roomId));
   });
 

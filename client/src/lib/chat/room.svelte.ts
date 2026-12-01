@@ -18,6 +18,7 @@ type Command =
 
 export class Room {
   messages = $state.raw<Message[]>([]);
+  members = $state.raw<Array<AuthUser & { online: boolean; present: boolean }>>([]);
   typing = $state.raw<TypingUser[]>([]);
   ready = $state(false);
   pending = $state.raw<Message | null>(null);
@@ -91,7 +92,9 @@ export class Room {
     };
 
     source.addEventListener('ready', event => {
-      this.#streamId = JSON.parse(event.data).streamId;
+      const { streamId, members } = JSON.parse(event.data);
+      this.#streamId = streamId;
+      this.members = members;
       this.ready = true;
       this.connectionError = '';
       this.#retryDelay = 1000;
@@ -101,6 +104,20 @@ export class Room {
       void this.preference();
       refreshList();
       void this.refreshHistory();
+    });
+    source.addEventListener('room:joined', event => {
+      const member = JSON.parse(event.data);
+      this.members = [...this.members.filter(user => user.id !== member.id), member];
+    });
+    source.addEventListener('room:left', event => {
+      const { id } = JSON.parse(event.data);
+      this.members = this.options.roomId === 'global'
+        ? this.members.filter(user => user.id !== id)
+        : this.members.map(user => user.id === id ? { ...user, present: false } : user);
+    });
+    source.addEventListener('presence', event => {
+      const { id, online } = JSON.parse(event.data);
+      this.members = this.members.map(user => user.id === id ? { ...user, online } : user);
     });
     source.addEventListener('message', event => {
       const { message } = JSON.parse(event.data) as { message?: Message };
