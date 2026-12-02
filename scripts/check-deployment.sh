@@ -39,8 +39,11 @@ kubectl label namespace "$namespace" pod-security.kubernetes.io/enforce=restrict
 deploy self-hosted
 fixture=$(kubectl -n "$namespace" exec -i deployment/banterbox-ui -- node --input-type=module < scripts/seed-deployment-check.mjs)
 
-kubectl -n "$namespace" rollout restart deployment/banterbox-api
+# Simulate a slow migration by delaying the listener past the liveness budget.
+kubectl -n "$namespace" patch deployment banterbox-api --type=strategic \
+  -p '{"spec":{"template":{"spec":{"containers":[{"name":"api","command":["sh","-c","sleep 40 && exec node src/app.js"]}]}}}}'
 kubectl -n "$namespace" rollout status deployment/banterbox-api --timeout=120s
+test "$(kubectl -n "$namespace" get pods -l app.kubernetes.io/component=api -o jsonpath='{.items[0].status.containerStatuses[0].restartCount}')" = 0
 verify_history
 identity=$(backend_identity)
 

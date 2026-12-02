@@ -63,6 +63,13 @@ test("opening a pair concurrently creates one private room with two durable memb
   assert.deepEqual(await listConversations(b), [{ roomId, peer: alice.user }]);
   assert.equal(await getConversation(c, roomId), null);
   assert.equal(await openConversation(a, randomUUID()), null);
+  // The second insert fails its status constraint. The first insert must roll back.
+  const rejectedId = randomUUID();
+  await assert.rejects(addMessage({ userId: a, roomId, messageId: rejectedId, content: "discard", status: "invalid" }),
+    /SQLITE_CONSTRAINT/);
+  const get = promisify(db.get.bind(db));
+  assert.equal(await get("SELECT messageId FROM messages WHERE messageId = ?", rejectedId), undefined);
+  assert.equal(await get("SELECT messageId FROM message_status WHERE messageId = ?", rejectedId), undefined);
   const messageId = randomUUID();
   assert.ok(await addMessage({ userId: a, roomId, messageId, content: "DM" }));
   assert.deepEqual(await markMessagesAsReadPrepared([{ messageId, userId: c, status: "read" }], roomId), []);

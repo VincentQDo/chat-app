@@ -9,6 +9,8 @@ api:
     repository: ""
     tag: ""
     digest: ""
+  # Allow SQLite migrations to finish before liveness checks (2 seconds per attempt).
+  startupFailureThreshold: 60
   replicas: 1
   clientOrigins: []
   auth:

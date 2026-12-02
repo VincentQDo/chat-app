@@ -1,61 +1,22 @@
+import { randomUUID } from "node:crypto";
+import { promisify } from "node:util";
 import db from "./database.js";
 
-export function addMessage(payload) {
-  const incomingMessage = payload.message ?? payload.content ?? "";
-  const userId = payload.userId || null;
-  const authorDisplayName = payload.authorDisplayName ?? null;
-  // allow either chatId (old) or roomId (new client)
-  const roomId = payload.roomId || null;
-  const contentType = payload.contentType || "text";
-  const createdAt = Number(payload.createdAt) || Date.now();
-  const editedAt = payload.editedAt ? Number(payload.editedAt) : null;
-  const isDeleted = payload.isDeleted ? 1 : 0;
-  const status = payload.status || "sent"; // sent | delivered | read
+const run = promisify(db.run.bind(db));
 
-  if (!userId) {
-    console.error("Missing userId when inserting message");
-    return Promise.resolve(0);
-  }
-
-  // generate a simple unique id if not provided
-  const messageId = payload.messageId || `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-
-  const sql = `
-    INSERT INTO messages(messageId, roomId, userId, authorDisplayName, content, contentType, createdAt, editedAt, isDeleted)
-    VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `;
-
-  return new Promise((resolve) => {
-    db.run(sql, [messageId, roomId, userId, authorDisplayName, incomingMessage, contentType, createdAt, editedAt, isDeleted], function (err) {
-      if (err) {
-        console.error("DB insert error:", err.message);
-        resolve(0);
-      } else {
-        console.log("Message inserted", messageId);
-        // Insert initial status row for the sender into message_status table
-        const updatedAt = Date.now();
-        const statusSql = `INSERT INTO message_status(messageId, userId, status, updatedAt)
-          VALUES(?, ?, ?, ?)
-          ON CONFLICT(messageId, userId) DO UPDATE SET status = excluded.status, updatedAt = excluded.updatedAt`;
-
-        db.run(statusSql, [messageId, userId, status, updatedAt], async (statusErr) => {
-          if (statusErr) {
-            console.error("DB insert status error:", statusErr.message);
-            resolve(0);
-          } else {
-            console.log(`Initial message status set for messageId ${messageId}, userId ${userId}`);
-            try {
-              const combined = await getMessageWithStatuses(messageId);
-              resolve(combined);
-            } catch (e) {
-              console.error(e);
-              resolve(0);
-            }
-          }
-        });
-      }
-    });
-  });
+export async function addMessage({
+  messageId = randomUUID(), roomId, userId, authorDisplayName = null, content,
+  contentType = "text", createdAt = Date.now(), status = "sent",
+}) {
+  const updatedAt = Date.now();
+  await run(`INSERT INTO message_with_sender_status
+    (messageId, roomId, userId, authorDisplayName, content, contentType, createdAt, editedAt, isDeleted, status, updatedAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0, ?, ?)`,
+    messageId, roomId, userId, authorDisplayName, content, contentType, createdAt, status, updatedAt);
+  return {
+    messageId, roomId, userId, authorDisplayName, content, contentType, createdAt,
+    editedAt: null, isDeleted: 0, status, statuses: [{ userId, status, updatedAt }],
+  };
 }
 
 function parseHistoryPage(limit, offset, cursor) {
@@ -139,54 +100,6 @@ export async function getAllMessages(limit = 100, offset = 0, roomId = null, cur
         resolve(combined);
       });
     });
-  });
-}
-
-/**
- * @param {string} messageId
- * @returns {Promise<Message|null>}
- */
-function getMessageById(messageId) {
-  return new Promise((resolve, reject) => {
-    db.get("SELECT * FROM messages WHERE messageId = ?", [messageId], (err, row) => {
-      if (err) {
-        console.error(err);
-        reject(err);
-      } else {
-        resolve(row ?? null);
-      }
-    });
-  });
-}
-
-/**
- * Fetch a message and its associated message_status rows.
- * Returns a combined object matching the canonical Message shape with an
- * additional `statuses` array and a `status` field representing the sender's status.
- * @param {string} messageId
- * @returns {Promise<any|null>}
- */
-async function getMessageWithStatuses(messageId) {
-  const message = await getMessageById(messageId);
-  if (!message) return null;
-
-  return new Promise((resolve, reject) => {
-    db.all(
-      `SELECT userId, status, updatedAt FROM message_status WHERE messageId = ?`,
-      [messageId],
-      (err, rows) => {
-        if (err) {
-          console.error(err);
-          reject(err);
-        } else {
-          const statuses = (/** @type {{userId: string, status: string, updatedAt: number}[]} */ rows || []);
-          // determine sender status (status for the original userId)
-          const senderStatusRow = statuses.find((s) => s.userId === message.userId);
-          const combined = { ...message, statuses, status: senderStatusRow ? senderStatusRow.status : null };
-          resolve(combined);
-        }
-      },
-    );
   });
 }
 
