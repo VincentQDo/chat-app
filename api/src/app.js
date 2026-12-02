@@ -66,6 +66,22 @@ app.get("/globalmessages", requireSession(provider), asyncHandler(async (req, re
   res.json(String(req.query.cursor).startsWith("after:") ? messages : messages.reverse());
 }));
 
+function membersForRoom(roomId, user, access) {
+  const participants = access.peer ? [user, access.peer] : null;
+  return rosterSnapshot(io, chatChannel(roomId), roomId, participants, presence);
+}
+
+app.get("/rooms/:roomId/users", (_req, res, next) => {
+  res.set("Cache-Control", "private, no-store");
+  next();
+}, requireSession(provider), asyncHandler(async (req, res) => {
+  const { roomId } = req.params;
+  const { user } = res.locals.session;
+  const access = await roomAccess(databaseRequest, roomId, user.id);
+  if (!access) return res.sendStatus(404);
+  res.json({ members: membersForRoom(roomId, user, access) });
+}));
+
 app.post("/rooms/:roomId/commands", requireSession(provider), asyncHandler(async (req, res) => {
   const stream = io.sockets.sockets.get(req.body?.streamId);
   if (!stream || stream.data.token !== bearerToken(req) || stream.data.session.user.id !== res.locals.session.user.id) {
@@ -139,8 +155,7 @@ io.on("connection", (socket) => {
       if (!socket.connected) return;
       const channel = chatChannel(roomId);
       await socket.join(channel);
-      const participants = access.peer ? [user, access.peer] : null;
-      const members = rosterSnapshot(io, channel, roomId, participants, presence);
+      const members = membersForRoom(roomId, user, access);
       reply({ error: null, members });
       socket.to(channel).emit("room:joined", {
         id: rosterId(roomId, user.id), displayName: user.displayName, online: true, present: true
