@@ -9,7 +9,7 @@ import yaml
 
 with tempfile.TemporaryDirectory() as temp:
     expected = {}
-    for index, component in enumerate(("api", "database", "ui")):
+    for index, component in enumerate(("api", "ui")):
         image = f"ghcr.io/vincentqdo/chat-app-{component}"
         digest = "sha256:" + str(index) * 64
         expected[component] = f"{image}@{digest}"
@@ -31,5 +31,5 @@ with tempfile.TemporaryDirectory() as temp:
         assert images == {image for component, image in expected.items()
                           if profile == "self-hosted" or component != "ui"}
 
-    Path(temp, "database.json").unlink()
+    Path(temp, "api.json").unlink()
     assert subprocess.run(package, capture_output=True).returncode != 0

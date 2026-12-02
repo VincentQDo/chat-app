@@ -12,7 +12,7 @@ const MIGRATION_TRACKER_SQL_FILE_NAME = 'migration-tracker.sql';
 export class MigrationManager {
   constructor(/** @type {import('sqlite3').Database} */ db) {
     this.db = db;
-    this.migrationsDir = path.join(__dirname, '../migrations');
+    this.migrationsDir = path.join(__dirname, 'migrations');
   }
 
   /**

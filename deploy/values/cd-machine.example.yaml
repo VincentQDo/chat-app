@@ -1,7 +1,9 @@
-# Site settings only. CI supplies all image references in the release chart.
-sharedSecret: banterbox-api-key
+# Site settings only. CI supplies both image references in the release chart.
 # For private images, set imagePullSecrets to [{name: ghcr-read}].
 api:
+  persistence:
+    storageClass: local-path
+    size: 5Gi
   clientOrigins:
     - https://chat.example.com
   auth:
@@ -14,10 +16,6 @@ api:
     tlsSecretName: banterbox-api-tls
     # annotations:
     #   cert-manager.io/cluster-issuer: letsencrypt
-database:
-  persistence:
-    storageClass: local-path
-    size: 5Gi
 ui:
   ingress:
     enabled: true

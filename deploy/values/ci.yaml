@@ -1,5 +1,6 @@
-sharedSecret: banterbox-api-key
 api:
+  persistence:
+    storageClass: standard
   replicas: 1
   image:
     repository: local/banterbox-api
@@ -11,12 +12,6 @@ api:
     enabled: true
     host: api.example.test
     tlsSecretName: api-test-tls
-database:
-  image:
-    repository: local/banterbox-database
-    tag: ci
-  persistence:
-    storageClass: standard
 ui:
   # Browser tests POST forms through this port forward.
   origin: http://127.0.0.1:3320

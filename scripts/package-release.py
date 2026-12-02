@@ -1,4 +1,4 @@
-"""Build a Helm chart whose defaults pin all three images from one workflow run."""
+"""Build a Helm chart whose defaults pin the API and UI images from one workflow run."""
 import argparse
 import json
 import re
@@ -13,7 +13,7 @@ import yaml
 def package(chart, image_dir, destination, version, commit, repository):
     values_file = chart / "values.yaml"
     values = yaml.safe_load(values_file.read_text())
-    for component in ("api", "database", "ui"):
+    for component in ("api", "ui"):
         record = json.loads((image_dir / f"{component}.json").read_text())
         expected_image = f"ghcr.io/{repository.lower()}-{component}"
         if (record["commit"] != commit or record["image"] != expected_image

@@ -2,4 +2,4 @@ apiVersion: v2
 name: banterbox
 description: Banter Box API and SQLite with an optional SvelteKit UI
 type: application
-version: 0.2.0
+version: 0.3.0

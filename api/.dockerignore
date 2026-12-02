@@ -31,3 +31,6 @@ kubernetes
 .env
 .env.*
 nodemon.json
+
+data
+*.db

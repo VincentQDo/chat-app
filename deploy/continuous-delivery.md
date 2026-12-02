@@ -1,6 +1,6 @@
 # Automatic releases on K3s
 
-A push to main runs the existing application and Kind deployment checks. Once all three multi-architecture images publish, Actions packages their exact registry digests into a single Helm chart and pushes it to GHCR. Flux checks GHCR every five minutes and upgrades the existing `banterbox` release when a newer complete chart appears. A delayed older build has a lower chart version. PRs, tags, and manual builds cannot promote a production chart. The source commit is the chart's app version.
+A push to main runs the existing application and Kind deployment checks. Once both multi-architecture images publish, Actions packages their exact registry digests into a single Helm chart and pushes it to GHCR. Flux checks GHCR every five minutes and upgrades the existing `banterbox` release when a newer complete chart appears. A delayed older build has a lower chart version. PRs, tags, and manual builds cannot promote a production chart. The source commit is the chart's app version.
 
 ## One-time setup on the server
 
@@ -15,7 +15,7 @@ A push to main runs the existing application and Kind deployment checks. Once al
 
    Allow outbound HTTPS from the cluster to GHCR and its blob download endpoints. The server polls the registry. GitHub needs no server SSH key or kubeconfig.
 
-2. **Preserve site settings and data.** For an existing install, confirm the release name and namespace are both `banterbox`, save its values and history privately, and take an off-host [SQLite backup](README.md#sqlite-backup-and-restore). Keep the same PVC settings, shared secret, profile and UI hostname. If the old UI is still Next.js, complete the [staged migration](README.md#upgrading-an-existing-nextjs-deployment) first. For a fresh install, create the namespace and shared API key following [Configure the release](README.md#3-configure-the-release).
+2. **Preserve site settings and data.** For an existing install, confirm the release name and namespace are both `banterbox`, save its values and history privately, and take an off-host [SQLite backup](README.md#sqlite-backup-and-restore). Keep the same PVC settings, profile and UI hostname. For a fresh install, create the namespace following [Configure the release](README.md#3-configure-the-release).
 
    ```bash
    umask 077
@@ -26,7 +26,7 @@ A push to main runs the existing application and Kind deployment checks. Once al
    # helm history banterbox -n banterbox > ~/banterbox-cd/previous-history.txt
    ```
 
-   Edit `~/banterbox-cd/machine.yaml`. Set your real UI hostname, client origins, TLS secret, storage class, PVC settings, and secret **names**. Leave out all component `image` sections so the chart supplies the digests. The example runs all three services and keeps the API internal. For the Vercel profile set `ui.enabled: false`, enable API ingress with its real TLS host, and keep Vercel's existing frontend deployment and environment settings. The cluster rollout then covers API and database.
+   Edit `~/banterbox-cd/machine.yaml`. Set your real UI hostname, client origins, TLS secret, storage class, PVC settings, and secret **names**. Leave out all component `image` sections so the chart supplies the digests. The example runs the API and SvelteKit UI and keeps the API internal. For the Vercel profile set `ui.enabled: false`, enable API ingress with its real TLS host, and keep Vercel's existing frontend deployment and environment settings. The cluster rollout then updates only the API, which owns SQLite.
 
 3. **Install the pull controllers.** If Flux is already installed, confirm source-controller and helm-controller are current and healthy with `flux check`. For a fresh Flux installation:
 
@@ -101,7 +101,7 @@ If your existing tunnel already sends application hostnames to `http://traefik.k
 
 ## Pause or recover
 
-Run `flux suspend helmrelease banterbox -n banterbox` to pause upgrades. Capture the failed revision and events with `kubectl describe helmrelease banterbox -n banterbox` and inspect pod logs. A failed app rollout can have already migrated SQLite. Check compatibility before rolling workloads back. Use the backup and restore procedure if the older release needs the earlier schema.
+Run `flux suspend helmrelease banterbox -n banterbox` to pause upgrades. Capture the failed revision and events with `kubectl describe helmrelease banterbox -n banterbox` and inspect pod logs. A failed app rollout can have already migrated SQLite. Check compatibility before rolling workloads back. If the older release needs the earlier schema, keep Flux suspended during backup and restore so it cannot restart the API while you replace its SQLite file.
 
 For a compatible rollback, keep Flux suspended and use `helm rollback banterbox REVISION -n banterbox --wait` with a known-good Helm history revision. Keep reconciliation paused until a fixed main release is available, or pin the source to a known-good published chart version before resuming. For a pin, replace the entire selector:
 

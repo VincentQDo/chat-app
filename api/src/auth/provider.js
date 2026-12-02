@@ -1,5 +1,4 @@
 import { createLocalAuthProvider } from "./local-provider.js";
-import { createGuestProvider } from "./guest-provider.js";
 
 /**
  * @typedef {{id: string, displayName: string, email?: string}} AuthUser
@@ -13,8 +12,8 @@ import { createGuestProvider } from "./guest-provider.js";
  */
 
 /** @returns {AuthProvider} */
-export function createAuthProvider({ name, environment, host, databaseRequest }) {
-  if (name === "guest") return createGuestProvider(databaseRequest);
+export function createAuthProvider({ name, environment, host, guestProvider }) {
+  if (name === "guest") return guestProvider;
   if (name !== "stub") {
     throw new Error("Configure AUTH_PROVIDER. Choose guest or the local development stub.");
   }

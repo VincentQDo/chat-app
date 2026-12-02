@@ -20,17 +20,15 @@ const temporary = args.has("--temp-db");
 const host = "127.0.0.1";
 const clientPort = readPort("CLIENT_PORT", 3000);
 const apiPort = readPort("API_PORT", 8080);
-const databasePort = readPort("DATABASE_PORT", 8000);
 
-if (live && new Set([clientPort, apiPort, databasePort]).size !== 3) {
-  throw new Error("CLIENT_PORT, API_PORT, and DATABASE_PORT must be different.");
+
+if (live && clientPort === apiPort) {
+  throw new Error("CLIENT_PORT and API_PORT must be different.");
 }
 if (temporary && !live) throw new Error("--temp-db requires --live.");
 const tempDb = temporary ? await mkdtemp(join(tmpdir(), "banterbox-db-")) : undefined;
 const clientUrl = `http://${host}:${clientPort}`;
 const apiUrl = `http://${host}:${apiPort}`;
-const databaseUrl = `http://${host}:${databasePort}`;
-const apiKey = process.env.API_KEY || "local-chat-dev";
 const children = [];
 const shutdownSignal = new AbortController();
 let stopping = false;
@@ -102,12 +100,12 @@ async function stop(code) {
   if (tempDb) await rm(tempDb, { recursive: true, force: true });
 }
 
-async function waitFor(url, { headers } = {}) {
+async function waitFor(url) {
   const deadline = Date.now() + 60000;
   while (Date.now() < deadline) {
     const signal = AbortSignal.any([shutdownSignal.signal, AbortSignal.timeout(2000)]);
     try {
-      const response = await fetch(url, { headers, signal });
+      const response = await fetch(url, { signal });
       await response.body?.cancel();
       if (response.ok) return;
     } catch {
@@ -118,21 +116,20 @@ async function waitFor(url, { headers } = {}) {
   throw new Error(`Timed out waiting for ${url}`);
 }
 
-async function seedDatabase() {
-  const response = await fetch(`${databaseUrl}/messages`, {
-    method: "POST",
-    headers: { "x-api-key": apiKey, "Content-Type": "application/json" },
-    signal: shutdownSignal.signal,
-    body: JSON.stringify({
-      messageId: "local-welcome",
-      roomId: "global",
-      userId: localUsers[1].id,
-      authorDisplayName: localUsers[1].displayName,
-      content: "Welcome to the local chat.",
-    }),
-  });
-  await response.body?.cancel();
-  if (!response.ok) throw new Error("Could not seed the temporary database.");
+async function seedTemporaryDatabase() {
+  process.env.DB_DIR = tempDb;
+  const { default: db, initializeDatabase } = await import("../api/src/storage/database.js");
+  const { addMessage } = await import("../api/src/storage/messages.js");
+  try {
+    await initializeDatabase();
+    const saved = await addMessage({
+      messageId: "local-welcome", roomId: "global", userId: localUsers[1].id,
+      authorDisplayName: localUsers[1].displayName, content: "Welcome to the local chat.",
+    });
+    if (!saved) throw new Error("Could not seed the temporary database.");
+  } finally {
+    await new Promise((resolve, reject) => db.close(error => error ? reject(error) : resolve()));
+  }
 }
 
 process.on("SIGINT", () => void stop(0));
@@ -141,24 +138,16 @@ process.on("SIGTERM", () => void stop(0));
 try {
   await Promise.all([
     checkPort("Client", clientPort),
-    ...(live ? [checkPort("API", apiPort), checkPort("Database", databasePort)] : []),
+    ...(live ? [checkPort("API", apiPort)] : []),
   ]);
   if (stopping) throw shutdownSignal.signal.reason;
   if (live) {
-    const localService = { HOST: host, API_KEY: apiKey };
-    const dbDir = tempDb ?? (process.env.DB_DIR && resolve(root, process.env.DB_DIR));
-    run("database", "database", ["--watch", "app.js"], {
-      ...localService,
-      PORT: String(databasePort),
-      ...(dbDir && { DB_DIR: dbDir }),
-    });
-    await waitFor(`${databaseUrl}/health`, { headers: { "x-api-key": apiKey } });
-    if (temporary) await seedDatabase();
+    if (temporary) await seedTemporaryDatabase();
     run("api", "api", ["--watch", "src/app.js"], {
-      ...localService,
+      HOST: host,
+      DB_DIR: resolve(root, process.env.DB_DIR || "database/data"),
       AUTH_PROVIDER: "guest",
       PORT: String(apiPort),
-      DB_URL: databaseUrl,
       CLIENT_ORIGIN: `${clientUrl},http://localhost:${clientPort}`,
     });
     await waitFor(`${apiUrl}/health`);

@@ -23,7 +23,6 @@ jobs:
             package-lock.json
             client/package-lock.json
             api/package-lock.json
-            database/package-lock.json
       - run: npm run setup
       - run: npm run check
       - run: npm test
@@ -62,7 +61,6 @@ jobs:
       - name: Build local test images
         run: |
           docker build -t local/banterbox-api:ci ./api
-          docker build -t local/banterbox-database:ci ./database
           docker build -t local/banterbox-ui:ci ./client
       - name: Check packaged API auth guard
         run: |
@@ -77,7 +75,7 @@ jobs:
           cluster_name: banterbox-ci
           config: .github/kind/browser-tests.yaml
       - name: Load images into the test cluster
-        run: kind load docker-image --name banterbox-ci local/banterbox-api:ci local/banterbox-database:ci local/banterbox-ui:ci
+        run: kind load docker-image --name banterbox-ci local/banterbox-api:ci local/banterbox-ui:ci
       - name: Verify SQLite persistence and switch UI profiles
         run: bash scripts/check-deployment.sh
       - uses: actions/setup-node@v4
@@ -100,7 +98,6 @@ jobs:
         run: |
           kubectl -n banterbox-ci get pods,pvc || true
           kubectl -n banterbox-ci get events --sort-by=.lastTimestamp || true
-          kubectl -n banterbox-ci logs deployment/banterbox-db || true
           kubectl -n banterbox-ci logs deployment/banterbox-api || true
           kubectl -n banterbox-ci logs deployment/banterbox-ui || true
 
@@ -117,8 +114,6 @@ jobs:
         include:
           - component: api
             context: ./api
-          - component: database
-            context: ./database
           - component: ui
             context: ./client
     steps:
