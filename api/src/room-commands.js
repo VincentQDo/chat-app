@@ -1,3 +1,5 @@
+import { addMessage, markMessagesAsReadPrepared } from "./storage/messages.js";
+import { receiptPreference } from "./storage/guest-settings.js";
 import { withAuthorPresence } from "./roster.js";
 import { deliverReads } from "./receipt-delivery.js";
 import { randomUUID } from "node:crypto";
@@ -13,7 +15,7 @@ export class RoomCommandError extends Error {
 
 // Both the legacy Socket.IO client and the HTTP stream client execute commands
 // against a joined, authenticated socket. Typing state belongs to that socket.
-export function roomCommands(io, databaseRequest) {
+export function roomCommands(io) {
   const typingSockets = new Map();
 
   return (socket) => {
@@ -52,11 +54,7 @@ export function roomCommands(io, databaseRequest) {
           return;
         case "receipt-preference": {
           if (data.enabled !== undefined && typeof data.enabled !== "boolean") throw new RoomCommandError(400, "Expected a boolean preference.");
-          const response = await databaseRequest("/guest-sessions/receipt-preference", {
-            method: "POST", body: { userId: user.id, enabled: data.enabled }
-          });
-          if (!response.ok) throw new RoomCommandError(503, "Preference unavailable");
-          const preference = await response.json();
+          const preference = await receiptPreference(user.id, data.enabled);
           if (data.enabled !== undefined) io.to(`guest:${user.id}`).emit("receipt-preference", preference);
           return preference;
         }
@@ -66,9 +64,8 @@ export function roomCommands(io, databaseRequest) {
           const statuses = [...ids].filter(id => typeof id === "string" && id.length > 0 && id.length <= 128)
             .map(messageId => ({ messageId, userId: user.id, status: "read" }));
           if (!statuses.length) return;
-          const response = await databaseRequest("/messages/status", { method: "PATCH", body: { statuses, roomId } });
-          if (!response.ok) throw new Error("Could not save receipts");
-          const saved = deliverReads(io, roomId, user, await response.json());
+          const rows = await markMessagesAsReadPrepared(statuses, roomId);
+          const saved = deliverReads(io, roomId, user, rows);
           return { statuses: saved };
         }
         case "message": {
@@ -77,15 +74,12 @@ export function roomCommands(io, databaseRequest) {
             throw new RoomCommandError(400, "Messages must contain between 1 and 2,000 characters");
           }
           stopTyping(roomId);
-          const response = await databaseRequest("/messages", {
-            method: "POST",
-            body: {
-              messageId: randomUUID(), userId: user.id, authorDisplayName: user.displayName,
-              roomId, content, contentType: "text", createdAt: Date.now(), status: "delivered",
-            },
+          const saved = await addMessage({
+            messageId: randomUUID(), userId: user.id, authorDisplayName: user.displayName,
+            roomId, content, contentType: "text", createdAt: Date.now(), status: "delivered",
           });
-          if (!response.ok) throw new Error("Could not save the message");
-          const message = withAuthorPresence(await response.json());
+          if (!saved) throw new Error("Could not save the message");
+          const message = withAuthorPresence(saved);
           const result = { roomId, error: null, message };
           socket.to(chatChannel(roomId)).emit("message", { ...result, message: { ...message, statuses: [] } });
           socket.emit("delivered", {

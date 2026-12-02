@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import sqlite from "sqlite3";
-import { MigrationManager } from "../db/migration-manager.js";
+import { MigrationManager } from "../src/storage/migration-manager.js";
 
 for (const foreignKeys of [0, 1]) {
   test(`upgrade preserves accounts, rooms, messages and guests with foreign_keys=${foreignKeys}`, async (t) => {
@@ -43,9 +43,10 @@ for (const foreignKeys of [0, 1]) {
 
 test("opening a pair concurrently creates one private room with two durable members", async (t) => {
   process.env.DB_DIR = await mkdtemp(path.join(tmpdir(), "banterbox-dm-"));
-  const { default: db, initializeDatabase, getAllMessages, addMessage, markMessagesAsReadPrepared } = await import("../db/database.js");
-  const { createGuestSession, revokeGuestSession } = await import("../db/guest-sessions.js");
-  const { openConversation, getConversation, listConversations } = await import("../db/conversations.js");
+  const { default: db, initializeDatabase } = await import("../src/storage/database.js");
+  const { getAllMessages, addMessage, markMessagesAsReadPrepared } = await import("../src/storage/messages.js");
+  const { createGuestSession, revokeGuestSession } = await import("../src/storage/guest-sessions.js");
+  const { openConversation, getConversation, listConversations } = await import("../src/storage/conversations.js");
   t.after(async () => {
     await promisify(db.close.bind(db))();
     await rm(process.env.DB_DIR, { recursive: true, force: true });
@@ -62,6 +63,13 @@ test("opening a pair concurrently creates one private room with two durable memb
   assert.deepEqual(await listConversations(b), [{ roomId, peer: alice.user }]);
   assert.equal(await getConversation(c, roomId), null);
   assert.equal(await openConversation(a, randomUUID()), null);
+  // The second insert fails its status constraint. The first insert must roll back.
+  const rejectedId = randomUUID();
+  await assert.rejects(addMessage({ userId: a, roomId, messageId: rejectedId, content: "discard", status: "invalid" }),
+    /SQLITE_CONSTRAINT/);
+  const get = promisify(db.get.bind(db));
+  assert.equal(await get("SELECT messageId FROM messages WHERE messageId = ?", rejectedId), undefined);
+  assert.equal(await get("SELECT messageId FROM message_status WHERE messageId = ?", rejectedId), undefined);
   const messageId = randomUUID();
   assert.ok(await addMessage({ userId: a, roomId, messageId, content: "DM" }));
   assert.deepEqual(await markMessagesAsReadPrepared([{ messageId, userId: c, status: "read" }], roomId), []);

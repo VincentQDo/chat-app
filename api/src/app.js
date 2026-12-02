@@ -1,7 +1,11 @@
-import { rosterId, rosterSnapshot, withAuthorPresence } from "./roster.js";
-import { historyQuery } from "./history.js";
+import { rosterId, rosterSnapshot } from "./roster.js";
+import { roomHistory } from "./history.js";
 import express from "express";
-import { retryPresence } from "./presence-sync.js";
+import { initializeDatabase } from "./storage/database.js";
+import { getConversation, listConversations } from "./storage/conversations.js";
+import { createGuestSession, resolveGuestSession, revokeGuestSession } from "./storage/guest-sessions.js";
+import { setOnline, resetPresence } from "./storage/guest-settings.js";
+import { roomAccess } from "./room-access.js";
 import { createPresence } from "./presence.js";
 import cors from "cors";
 import { createServer } from "node:http";
@@ -9,21 +13,19 @@ import { chatChannel, roomCommands, RoomCommandError } from "./room-commands.js"
 import { Server } from "socket.io";
 import { createAuthProvider } from "./auth/provider.js";
 import { asyncHandler, authRouter, bearerToken, requireSession } from "./auth/http.js";
-import { roomAccess, conversationsRouter } from "./conversations.js";
+import { conversationsRouter } from "./conversations.js";
 import { socketSessions } from "./auth/socket.js";
 
 const host = process.env.HOST || "127.0.0.1";
 const port = Number(process.env.PORT || 8080);
 const provider = createAuthProvider({
   name: process.env.AUTH_PROVIDER,
-  databaseRequest,
+  guestProvider: { joinGuest: createGuestSession, resolveSession: resolveGuestSession, signOut: revokeGuestSession },
   environment: process.env.NODE_ENV,
   host,
 });
-const apiKey = process.env.API_KEY;
-if (!apiKey) throw new Error("API_KEY is required and must match the database service.");
+await initializeDatabase();
 
-const databaseUrl = process.env.DB_URL || "http://localhost:8000";
 const origin = (process.env.CLIENT_ORIGIN || "http://localhost:3000,http://127.0.0.1:3000")
   .split(",").map((value) => value.trim());
 const app = express();
@@ -31,39 +33,17 @@ const server = createServer(app);
 const io = new Server(server, { cors: { origin } });
 const endSessions = socketSessions(io, provider);
 
-function databaseRequest(path, { method = "GET", body } = {}) {
-  return fetch(new URL(path, databaseUrl), {
-    method,
-    headers: { "Content-Type": "application/json", "x-api-key": apiKey },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(5000),
-  });
-}
-
 app.use(cors({ origin }));
 app.use(express.json());
-app.get("/health", async (_req, res) => {
-  try {
-    const response = await databaseRequest("/health");
-    await response.body?.cancel();
-    res.sendStatus(response.ok ? 200 : 503);
-  } catch {
-    res.sendStatus(503);
-  }
-});
+app.get("/health", (_req, res) => res.sendStatus(200));
 app.use("/auth", authRouter(provider, endSessions));
 const guestChannel = (userId) => `guest:${userId}`;
-app.use("/conversations", requireSession(provider), conversationsRouter(databaseRequest, (senderId, recipientId) => {
+app.use("/conversations", requireSession(provider), conversationsRouter((senderId, recipientId) => {
   io.to([guestChannel(senderId), guestChannel(recipientId)]).emit("conversations:changed");
 }));
 
 app.get("/globalmessages", requireSession(provider), asyncHandler(async (req, res) => {
-  const query = historyQuery(req.query, { roomId: "global", userId: res.locals.session.user.id });
-  const response = await databaseRequest("/messages?" + query);
-  if (response.status === 400) return res.sendStatus(400);
-  if (!response.ok) throw new Error("Failed to fetch history");
-  const messages = (await response.json()).map(withAuthorPresence);
-  res.json(String(req.query.cursor).startsWith("after:") ? messages : messages.reverse());
+  res.json(await roomHistory("global", res.locals.session.user.id, req.query));
 }));
 
 function membersForRoom(roomId, user, access) {
@@ -77,7 +57,7 @@ app.get("/rooms/:roomId/users", (_req, res, next) => {
 }, requireSession(provider), asyncHandler(async (req, res) => {
   const { roomId } = req.params;
   const { user } = res.locals.session;
-  const access = await roomAccess(databaseRequest, roomId, user.id);
+  const access = await roomAccess(getConversation, roomId, user.id);
   if (!access) return res.sendStatus(404);
   res.json({ members: membersForRoom(roomId, user, access) });
 }));
@@ -107,20 +87,13 @@ function requestedRoom(data) {
     ? roomId : null;
 }
 
-async function writePresence(body) {
-  const response = await databaseRequest("/guest-sessions/presence", { method: "POST", body });
-  if (!response.ok) throw new Error("Could not persist presence");
-}
-
-const presence = createPresence((id, online) => writePresence({ id, online }), async (user, online) => {
-  const response = await databaseRequest("/conversations?" + new URLSearchParams({ userId: user.id }));
-  if (!response.ok) throw new Error("Could not load presence recipients");
-  for (const { roomId } of await response.json()) {
+const presence = createPresence(setOnline, async (user, online) => {
+  for (const { roomId } of await listConversations(user.id)) {
     io.to(chatChannel(roomId)).emit("presence", { id: rosterId(roomId, user.id), online });
   }
 });
 
-const bindRoomCommands = roomCommands(io, databaseRequest);
+const bindRoomCommands = roomCommands(io);
 io.on("connection", (socket) => {
   const { user } = socket.data.session;
   socket.join(guestChannel(user.id));
@@ -150,7 +123,7 @@ io.on("connection", (socket) => {
     const reply = typeof ack === "function" ? ack : () => {};
     if (!roomId) return reply({ error: "Invalid chat room" });
     try {
-      const access = await roomAccess(databaseRequest, roomId, user.id);
+      const access = await roomAccess(getConversation, roomId, user.id);
       if (!access) return reply({ error: "Chat room unavailable" });
       if (!socket.connected) return;
       const channel = chatChannel(roomId);
@@ -192,6 +165,6 @@ io.on("connection", (socket) => {
 
 // Reconcile the previous process's sockets before accepting connections.
 if (process.env.AUTH_PROVIDER === "guest") {
-  await retryPresence(() => writePresence({ reset: true }));
+  await resetPresence();
 }
 server.listen(port, host, () => console.log(`Listening on http://${host}:${port}`));
