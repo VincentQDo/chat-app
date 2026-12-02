@@ -88,6 +88,17 @@ A push to main runs the existing application and Kind deployment checks. Once al
 
    Open the HTTPS UI and exchange a message between two browser profiles. On an upgrade, also confirm existing history survived. Future successful main releases deploy automatically. Watch Actions for build failures and the HelmRelease Ready condition for deployment failures. Reapply the ConfigMap and reconcile the release when you change machine settings.
 
+## Publish the self-hosted UI through Cloudflare Tunnel
+
+If you already run an in-cluster cloudflared connector for Vibe, reuse that tunnel. Keep its token in the connector's Kubernetes Secret. Flux continues to pull releases independently of this traffic route.
+
+1. Choose a hostname in your Cloudflare zone. For example, use `banterbox.example.com` and keep Vibe's existing hostname assigned to Vibe. Changing an existing app's UI hostname changes which host-only guest cookies browsers send.
+2. In Cloudflare, add a **published application** on the existing tunnel for the new hostname. Set the HTTP origin service to `http://banterbox-ui.banterbox.svc.cluster.local:3000`. This address assumes the release and namespace are both `banterbox` and the connector can resolve cluster DNS. Cloudflare serves the browser over HTTPS.
+3. In your machine values, set `ui.enabled: true`, `ui.origin: https://banterbox.example.com`, `ui.ingress.enabled: false`, and `api.ingress.enabled: false`. Set `api.clientOrigins` to the actual HTTPS UI origin. Apply the ConfigMap and reconcile the release as described above. The UI calls the API through the private Kubernetes Service.
+4. Open the public hostname in two browser profiles. Join, exchange a live message, reload, and verify each guest's identity persists. Confirm the tunnel's only new public route points to the UI. A connector outside the cluster needs a reachable origin instead of a cluster DNS name.
+
+If your existing tunnel already sends application hostnames to `http://traefik.kube-system.svc.cluster.local:80`, you can reuse that path. Enable only the UI Ingress, set its host to the new hostname, preserve that Host header through the tunnel, and configure the TLS secret required by the chart. Verify your Traefik entrypoint accepts the tunnel's origin protocol without redirect loops. The direct-to-Service route above avoids this extra hop.
+
 ## Pause or recover
 
 Run `flux suspend helmrelease banterbox -n banterbox` to pause upgrades. Capture the failed revision and events with `kubectl describe helmrelease banterbox -n banterbox` and inspect pod logs. A failed app rollout can have already migrated SQLite. Check compatibility before rolling workloads back. Use the backup and restore procedure if the older release needs the earlier schema.
