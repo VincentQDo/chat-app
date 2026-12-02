@@ -37,7 +37,7 @@ Set `AUTH_PROVIDER=guest` for the API, with `DB_URL`, the database's matching `A
 
 ## Deployment
 
-The [deployment runbook](deploy/README.md) covers running all three services on one Kubernetes machine or leaving the UI on Vercel with the API and SQLite installed together. GitHub Actions checks and publishes the images. Helm installs them from the machine's Kubernetes context.
+The [deployment runbook](deploy/README.md) covers running all three services on one Kubernetes machine or leaving the UI on Vercel with the API and SQLite installed together. GitHub Actions checks and publishes the images. Follow the [one-time automatic deployment setup](deploy/continuous-delivery.md) to have K3s pull successful main releases.
 
 ## Checks
 
