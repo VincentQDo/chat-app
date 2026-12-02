@@ -1,8 +1,10 @@
-# Existing Secret containing API_KEY, shared by the API and database.
-sharedSecret: ""
 imagePullSecrets: []
 
 api:
+  persistence:
+    existingClaim: ""
+    storageClass: null
+    size: 5Gi
   image:
     repository: ""
     tag: ""
@@ -22,20 +24,6 @@ api:
     host: ""
     tlsSecretName: ""
     annotations: {}
-
-database:
-  image:
-    repository: ""
-    tag: ""
-    digest: ""
-  persistence:
-    existingClaim: ""
-    storageClass: null
-    size: 5Gi
-  resources:
-    requests:
-      cpu: 50m
-      memory: 128Mi
 
 ui:
   # Browser-facing origin of adapter-node. Defaults to the HTTPS UI ingress host.

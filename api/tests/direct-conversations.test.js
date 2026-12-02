@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import sqlite from "sqlite3";
-import { MigrationManager } from "../db/migration-manager.js";
+import { MigrationManager } from "../src/storage/migration-manager.js";
 
 for (const foreignKeys of [0, 1]) {
   test(`upgrade preserves accounts, rooms, messages and guests with foreign_keys=${foreignKeys}`, async (t) => {
@@ -43,9 +43,10 @@ for (const foreignKeys of [0, 1]) {
 
 test("opening a pair concurrently creates one private room with two durable members", async (t) => {
   process.env.DB_DIR = await mkdtemp(path.join(tmpdir(), "banterbox-dm-"));
-  const { default: db, initializeDatabase, getAllMessages, addMessage, markMessagesAsReadPrepared } = await import("../db/database.js");
-  const { createGuestSession, revokeGuestSession } = await import("../db/guest-sessions.js");
-  const { openConversation, getConversation, listConversations } = await import("../db/conversations.js");
+  const { default: db, initializeDatabase } = await import("../src/storage/database.js");
+  const { getAllMessages, addMessage, markMessagesAsReadPrepared } = await import("../src/storage/messages.js");
+  const { createGuestSession, revokeGuestSession } = await import("../src/storage/guest-sessions.js");
+  const { openConversation, getConversation, listConversations } = await import("../src/storage/conversations.js");
   t.after(async () => {
     await promisify(db.close.bind(db))();
     await rm(process.env.DB_DIR, { recursive: true, force: true });

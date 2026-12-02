@@ -139,3 +139,6 @@ dist
 # Browser test output
 /playwright-report/
 /test-results/
+
+# Persistent local SQLite history
+/database/data/

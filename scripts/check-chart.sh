@@ -11,7 +11,7 @@ trap 'rm -rf -- "$scratch"' EXIT
 for profile in "$self_hosted" "$external_ui"; do
   helm lint "$chart" --strict -f "$common" -f "$profile"
   helm template banterbox "$chart" -f "$common" -f "$profile" \
-    --show-only templates/api.yaml --show-only templates/database.yaml > "$scratch/${profile##*/}"
+    --show-only templates/api.yaml --show-only templates/pvc.yaml > "$scratch/${profile##*/}"
 done
 diff -u "$scratch/self-hosted.yaml" "$scratch/external-ui.yaml"
 
@@ -29,7 +29,7 @@ if grep -Eq '^  name: banterbox-ui$' "$scratch/external.yaml"; then
 fi
 
 helm template banterbox "$chart" -f "$common" -f "$external_ui" \
-  --set database.persistence.existingClaim=existing-history > "$scratch/existing.yaml"
+  --set api.persistence.existingClaim=existing-history > "$scratch/existing.yaml"
 grep -Eq 'claimName: "existing-history"' "$scratch/existing.yaml"
 if grep -Eq '^kind: PersistentVolumeClaim$' "$scratch/existing.yaml"; then
   echo "The chart created a volume claim alongside the existing claim" >&2
@@ -49,7 +49,7 @@ if helm template banterbox "$chart" -f "$common" --set api.replicas=2 > "$scratc
 fi
 grep -q replicas "$scratch/replicas.log"
 
-helm template banterbox "$chart" -f "$common" --set database.persistence.storageClass=null --set-string ui.origin= > "$scratch/default.yaml"
+helm template banterbox "$chart" -f "$common" --set api.persistence.storageClass=null --set-string ui.origin= > "$scratch/default.yaml"
 if grep -q 'storageClassName:' "$scratch/default.yaml"; then
   echo "Expected Kubernetes to select the default storage class" >&2
   exit 1

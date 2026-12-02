@@ -1,6 +1,6 @@
 # Banter Box
 
-Banter Box has a SvelteKit frontend, an Express and Socket.IO chat API, and a separate SQLite service. The browser talks only to the UI origin. SvelteKit renders chat history and forwards live messages, typing and read receipts over a room event stream.
+Banter Box has a SvelteKit frontend and an Express and Socket.IO chat API that owns its SQLite database. The browser talks only to the UI origin. SvelteKit renders chat history and forwards live messages, typing and read receipts over a room event stream.
 
 ## Local development
 
@@ -23,9 +23,9 @@ npm run dev:live
 
 Choose a username to join. Use two browser profiles to try messaging as different guests. To start a private conversation, choose **Share guest ID** from one guest’s user menu, then paste the ID into **New Chat** in the other profile. Either guest can reopen the conversation from the sidebar or by entering the same ID again.
 
-The launcher starts SQLite on port 8000, the API on 8080, and the client on 3000. It labels the logs, waits for services to be ready, and shuts them down on Ctrl+C. Both dev modes reload when you edit their source. The guest menu includes a Night/Light theme selector. Set `THEME_SWITCHER_ENABLED=false` to use Night for everyone. Copy [.env.example](.env.example) to a root `.env` to change the ports, shared local API key, or database directory.
+The launcher starts the API with embedded SQLite on port 8080 and the client on 3000. It labels the logs, waits for services to be ready, and shuts them down on Ctrl+C. Both dev modes reload when you edit their source. The guest menu includes a Night/Light theme selector. Set `THEME_SWITCHER_ENABLED=false` to use Night for everyone. Copy [.env.example](.env.example) to a root `.env` to change the ports or database directory.
 
-Live development stores data in `database/data/data.db` by default. For a disposable database with a sample message, use `npm run dev:live -- --temp-db`. The launcher deletes that database on shutdown. The database applies pending migrations before it accepts requests. For an explicit migration command or to inspect migration status, use `npm --prefix database run migrate` or `npm --prefix database run migrate:status` with the same `DB_DIR` as the service.
+Live development stores data in `database/data/data.db` by default. For a disposable database with a sample message, use `npm run dev:live -- --temp-db`. The launcher deletes that database on shutdown. The API applies pending migrations before it accepts requests. For an explicit migration command or to inspect migration status, use `npm --prefix api run migrate` or `npm --prefix api run migrate:status` with the same `DB_DIR` as the service.
 
 ## Guest identity
 
@@ -33,11 +33,11 @@ Guests join with a username of 1–40 characters. The backend generates a guest 
 
 Returning guests on the same UI origin can keep their existing ID, direct messages and history. The sign-in page exchanges a valid legacy local-storage credential for the session cookie, then verifies the cookie-backed identity before clearing the old credential. A temporary backend failure offers a retry.
 
-Set `AUTH_PROVIDER=guest` for the API, with `DB_URL`, the database's matching `API_KEY`, and the UI origins in `CLIENT_ORIGIN`. The Helm chart selects guest mode by default.
+Set `AUTH_PROVIDER=guest` for the API, with persistent storage in `DB_DIR` and the UI origins in `CLIENT_ORIGIN`. The Helm chart selects guest mode by default.
 
 ## Deployment
 
-The [deployment runbook](deploy/README.md) covers running all three services on one Kubernetes machine or leaving the UI on Vercel with the API and SQLite installed together. GitHub Actions checks and publishes the images. Helm installs them from the machine's Kubernetes context.
+The [deployment runbook](deploy/README.md) covers running the API and UI on one Kubernetes machine or leaving the UI on Vercel with the SQLite embedded in the API. GitHub Actions checks and publishes the images. Helm installs them from the machine's Kubernetes context.
 
 ## Checks
 

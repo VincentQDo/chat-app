@@ -48,15 +48,10 @@ spec:
           env:
             - name: AUTH_PROVIDER
               value: {{ $provider | quote }}
-            - name: DB_URL
-              value: {{ printf "http://%s-db:8000" .Release.Name | quote }}
+            - name: DB_DIR
+              value: /data
             - name: CLIENT_ORIGIN
               value: {{ join "," .Values.api.clientOrigins | quote }}
-            - name: API_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: {{ required "Set sharedSecret to the name of the API_KEY Secret" .Values.sharedSecret | quote }}
-                  key: API_KEY
           readinessProbe:
             httpGet:
               path: /health
@@ -65,8 +60,15 @@ spec:
           livenessProbe:
             tcpSocket:
               port: http
+          volumeMounts:
+            - name: data
+              mountPath: /data
           resources:
             {{- toYaml .Values.api.resources | nindent 12 }}
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ default (printf "%s-db-data" .Release.Name) .Values.api.persistence.existingClaim | quote }}
 ---
 apiVersion: v1
 kind: Service
