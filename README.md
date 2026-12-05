@@ -37,7 +37,7 @@ Set `AUTH_PROVIDER=guest` for the API, with persistent storage in `DB_DIR` and t
 
 ## Deployment
 
-The [deployment runbook](deploy/README.md) covers running the API and UI on one Kubernetes machine or leaving the UI on Vercel with the SQLite embedded in the API. GitHub Actions checks and publishes the images. Helm installs them from the machine's Kubernetes context.
+The [deployment runbook](deploy/README.md) covers running the API and UI on K3s or hosting the UI externally. SQLite lives on the API's persistent volume in both profiles. Follow the [one-time automatic deployment setup](deploy/continuous-delivery.md) to have K3s pull successful main releases.
 
 ## Checks
 

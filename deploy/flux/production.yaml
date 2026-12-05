@@ -1,0 +1,74 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: banterbox-deployer
+  namespace: banterbox
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: banterbox-deployer
+  namespace: banterbox
+rules:
+  - apiGroups: [""]
+    resources: [secrets, services, persistentvolumeclaims]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [pods, events]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [get, list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses]
+    verbs: [get, list, watch, create, update, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: banterbox-deployer
+  namespace: banterbox
+subjects:
+  - kind: ServiceAccount
+    name: banterbox-deployer
+    namespace: banterbox
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: banterbox-deployer
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: banterbox
+  namespace: banterbox
+spec:
+  interval: 5m
+  url: oci://ghcr.io/vincentqdo/chat-app-charts/banterbox
+  ref:
+    semver: ">=1.0.0 <2.0.0"
+  layerSelector:
+    mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
+    operation: copy
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: banterbox
+  namespace: banterbox
+spec:
+  suspend: true
+  interval: 5m
+  timeout: 5m
+  releaseName: banterbox
+  serviceAccountName: banterbox-deployer
+  chartRef:
+    kind: OCIRepository
+    name: banterbox
+  valuesFrom:
+    - kind: ConfigMap
+      name: banterbox-machine
+      valuesKey: values.yaml

@@ -10,6 +10,8 @@ The same Helm release runs the API and SQLite in both profiles. The `self-hosted
 
 Both profiles serve the browser through SvelteKit. The UI server calls the same chat API and forwards each guest’s session credential. Only the API mounts the SQLite volume.
 
+For automatic upgrades after a successful main build, follow the [pull-based deployment setup](continuous-delivery.md). The manual installation and recovery steps follow.
+
 ## 1. Prepare the machine
 
 Use a Linux machine or VM running K3s, or an existing Kubernetes cluster. K3s includes Traefik and the `local-path` storage provisioner. Place its storage directory on a persistent disk. On a single machine, the database survives pod replacement but depends on that machine's disk. Keep a backup on another machine or storage service. [K3s installation](https://docs.k3s.io/quick-start) · [K3s storage](https://docs.k3s.io/add-ons/storage)
